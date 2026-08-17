@@ -5,5 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: "jsdom",
+    include: ["tests/**/*.{test,spec}.{js,ts,jsx,tsx}"],
+    exclude: ["tests/e2e/**"],
   },
 });
