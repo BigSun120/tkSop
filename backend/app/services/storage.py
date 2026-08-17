@@ -1,0 +1,356 @@
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any, TypeVar
+
+from ..config import settings
+from ..db import init_db
+from ..models import (
+    Conversation,
+    CoverVersion,
+    Entity,
+    MediaAsset,
+    Project,
+    Provider,
+    RenderTask,
+    ScriptVersion,
+    TaskStatus,
+    VoiceProfile,
+    utc_now,
+)
+
+
+class PathTraversalError(ValueError):
+    """Raised when a requested path would leave the configured workspace."""
+
+
+ModelT = TypeVar("ModelT", bound=Entity)
+
+_MODEL_TABLE: dict[type[Entity], str] = {
+    Project: "projects",
+    MediaAsset: "media_assets",
+    Provider: "providers",
+    VoiceProfile: "voice_profiles",
+    Conversation: "conversations",
+    ScriptVersion: "script_versions",
+    CoverVersion: "cover_versions",
+    RenderTask: "render_tasks",
+}
+_PROJECT_SUBDIRECTORIES = ("source", "audio", "cover", "subtitle", "output", "logs")
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+class ProjectStorage:
+    """Persist project entities in SQLite and expose safe workspace paths."""
+
+    def __init__(
+        self,
+        workspace_root: str | Path | None = None,
+        database_path: str | Path | None = None,
+        connection: sqlite3.Connection | None = None,
+    ) -> None:
+        self.workspace_root = Path(
+            settings.workspace_root if workspace_root is None else workspace_root
+        ).expanduser().resolve()
+        self.workspace_root.mkdir(parents=True, exist_ok=True)
+        self._owns_connection = connection is None
+
+        if connection is not None:
+            self.connection = connection
+            self.connection.row_factory = sqlite3.Row
+            self.database_path = Path(database_path or ":memory:")
+        else:
+            configured_database = (
+                settings.database_path if database_path is None else database_path
+            )
+            if str(configured_database) == ":memory:":
+                self.database_path = Path(":memory:")
+            else:
+                configured_path = Path(configured_database)
+                self.database_path = (
+                    configured_path
+                    if configured_path.is_absolute()
+                    else self.workspace_root / configured_path
+                )
+            if str(self.database_path) != ":memory:":
+                self.database_path.parent.mkdir(parents=True, exist_ok=True)
+            self.connection = sqlite3.connect(str(self.database_path))
+            self.connection.row_factory = sqlite3.Row
+        init_db(self.connection)
+
+    def close(self) -> None:
+        if self._owns_connection:
+            self.connection.close()
+
+    def __enter__(self) -> "ProjectStorage":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _within_workspace(self, path: Path) -> Path:
+        resolved = path.resolve()
+        try:
+            resolved.relative_to(self.workspace_root)
+        except ValueError as exc:
+            raise PathTraversalError(f"path leaves workspace: {path}") from exc
+        return resolved
+
+    @staticmethod
+    def _safe_segment(value: str, label: str) -> str:
+        if (
+            not value
+            or value in {".", ".."}
+            or "\x00" in value
+            or Path(value).is_absolute()
+            or Path(value).name != value
+            or "/" in value
+            or "\\" in value
+        ):
+            raise PathTraversalError(f"unsafe {label}: {value!r}")
+        return value
+
+    def project_dir(self, project_id: str) -> Path:
+        safe_id = self._safe_segment(str(project_id), "project id")
+        projects_dir = self._within_workspace(self.workspace_root / "projects")
+        projects_dir.mkdir(parents=True, exist_ok=True)
+        project_dir = self._within_workspace(projects_dir / safe_id)
+        project_dir.mkdir(parents=True, exist_ok=True)
+        for name in _PROJECT_SUBDIRECTORIES:
+            self._within_workspace(project_dir / name).mkdir(exist_ok=True)
+        return project_dir
+
+    def _asset_path(self, project_id: str, directory: str, filename: str) -> Path:
+        safe_filename = self._safe_segment(str(filename), "filename")
+        base = self.project_dir(project_id) / directory
+        return self._within_workspace(base / safe_filename)
+
+    @staticmethod
+    def _unique_path(path: Path) -> Path:
+        if not path.exists():
+            return path
+        stem, suffix = path.stem, path.suffix
+        index = 1
+        while True:
+            candidate = path.with_name(f"{stem}-{index}{suffix}")
+            if not candidate.exists():
+                return candidate
+            index += 1
+
+    def source_file_path(self, project_id: str, filename: str) -> Path:
+        return self._unique_path(self._asset_path(project_id, "source", filename))
+
+    def save_source_file(self, project_id: str, filename: str, content: bytes) -> Path:
+        """Write a source file using exclusive creation so existing files survive races."""
+        path = self.source_file_path(project_id, filename)
+        while True:
+            try:
+                with path.open("xb") as file:
+                    file.write(content)
+                return path
+            except FileExistsError:
+                path = self._unique_path(path)
+
+    def create(self, entity: ModelT) -> ModelT:
+        table = self._table_for(entity)
+        if isinstance(entity, Project):
+            self.project_dir(entity.id)
+        columns, values = self._columns_and_values(entity)
+        placeholders = ", ".join("?" for _ in columns)
+        self.connection.execute(
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})",
+            values,
+        )
+        self.connection.commit()
+        return entity
+
+    def insert(self, entity: ModelT) -> ModelT:
+        return self.create(entity)
+
+    def update(self, entity: ModelT) -> ModelT:
+        table = self._table_for(entity)
+        entity.updated_at = utc_now()
+        columns, values = self._columns_and_values(entity)
+        assignments = ", ".join(f"{column} = ?" for column in columns if column != "id")
+        update_values = [
+            value for column, value in zip(columns, values) if column != "id"
+        ]
+        update_values.append(entity.id)
+        cursor = self.connection.execute(
+            f"UPDATE {table} SET {assignments} WHERE id = ?", update_values
+        )
+        if cursor.rowcount != 1:
+            raise KeyError(f"entity not found: {entity.id}")
+        self.connection.commit()
+        return entity
+
+    def get(self, model: type[ModelT], entity_id: str) -> ModelT | None:
+        table = _MODEL_TABLE.get(model)
+        if table is None:
+            raise TypeError(f"unsupported entity type: {model.__name__}")
+        row = self.connection.execute(
+            f"SELECT * FROM {table} WHERE id = ?", (entity_id,)
+        ).fetchone()
+        return None if row is None else model(**self._row_to_data(model, row))
+
+    def create_project(self, project: Project) -> Project:
+        return self.create(project)
+
+    def get_project(self, project_id: str) -> Project | None:
+        return self.get(Project, project_id)
+
+    def create_task(self, task: RenderTask) -> RenderTask:
+        return self.create(task)
+
+    def get_task(self, task_id: str) -> RenderTask | None:
+        return self.get(RenderTask, task_id)
+
+    def update_task(self, task: RenderTask) -> RenderTask:
+        return self.update(task)
+
+    @staticmethod
+    def _table_for(entity: Entity) -> str:
+        table = _MODEL_TABLE.get(type(entity))
+        if table is None:
+            raise TypeError(f"unsupported entity type: {type(entity).__name__}")
+        return table
+
+    @staticmethod
+    def _columns_and_values(entity: Entity) -> tuple[list[str], list[Any]]:
+        timestamps = [entity.created_at.isoformat(), entity.updated_at.isoformat()]
+        if isinstance(entity, Project):
+            return ["id", "name", "description", "created_at", "updated_at"], [
+                entity.id,
+                entity.name,
+                entity.description,
+                *timestamps,
+            ]
+        if isinstance(entity, MediaAsset):
+            return [
+                "id",
+                "project_id",
+                "filename",
+                "storage_path",
+                "media_type",
+                "size_bytes",
+                "created_at",
+                "updated_at",
+            ], [
+                entity.id,
+                entity.project_id,
+                entity.filename,
+                entity.storage_path,
+                entity.media_type,
+                entity.size_bytes,
+                *timestamps,
+            ]
+        if isinstance(entity, Provider):
+            return ["id", "name", "provider_type", "config_json", "created_at", "updated_at"], [
+                entity.id,
+                entity.name,
+                entity.provider_type,
+                _json(entity.config),
+                *timestamps,
+            ]
+        if isinstance(entity, VoiceProfile):
+            return [
+                "id",
+                "project_id",
+                "provider_id",
+                "name",
+                "voice_id",
+                "settings_json",
+                "created_at",
+                "updated_at",
+            ], [
+                entity.id,
+                entity.project_id,
+                entity.provider_id,
+                entity.name,
+                entity.voice_id,
+                _json(entity.settings),
+                *timestamps,
+            ]
+        if isinstance(entity, Conversation):
+            return ["id", "project_id", "title", "messages_json", "created_at", "updated_at"], [
+                entity.id,
+                entity.project_id,
+                entity.title,
+                _json(entity.messages),
+                *timestamps,
+            ]
+        if isinstance(entity, ScriptVersion):
+            return ["id", "project_id", "version", "content", "created_at", "updated_at"], [
+                entity.id,
+                entity.project_id,
+                entity.version,
+                entity.content,
+                *timestamps,
+            ]
+        if isinstance(entity, CoverVersion):
+            return [
+                "id",
+                "project_id",
+                "version",
+                "image_path",
+                "prompt",
+                "created_at",
+                "updated_at",
+            ], [
+                entity.id,
+                entity.project_id,
+                entity.version,
+                entity.image_path,
+                entity.prompt,
+                *timestamps,
+            ]
+        if isinstance(entity, RenderTask):
+            return [
+                "id",
+                "project_id",
+                "task_type",
+                "status",
+                "progress",
+                "current_step",
+                "error_message",
+                "input_json",
+                "output_json",
+                "created_at",
+                "updated_at",
+            ], [
+                entity.id,
+                entity.project_id,
+                entity.task_type,
+                entity.status.value,
+                entity.progress,
+                entity.current_step,
+                entity.error_message,
+                _json(entity.input_json),
+                _json(entity.output_json),
+                *timestamps,
+            ]
+        raise TypeError(f"unsupported entity type: {type(entity).__name__}")
+
+    @staticmethod
+    def _row_to_data(model: type[Entity], row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["created_at"] = datetime.fromisoformat(data["created_at"])
+        data["updated_at"] = datetime.fromisoformat(data["updated_at"])
+        json_columns: dict[type[Entity], tuple[tuple[str, str], ...]] = {
+            Provider: (("config_json", "config"),),
+            VoiceProfile: (("settings_json", "settings"),),
+            Conversation: (("messages_json", "messages"),),
+            RenderTask: (("input_json", "input_json"), ("output_json", "output_json")),
+        }
+        for source, target in json_columns.get(model, ()):
+            data[target] = json.loads(data.pop(source))
+        if model is RenderTask:
+            data["status"] = TaskStatus(data["status"])
+        return data
+
+
+Storage = ProjectStorage

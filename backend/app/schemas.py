@@ -1,0 +1,133 @@
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .models import TaskStatus
+
+
+class InputSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class EntityResponse(InputSchema):
+    id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectCreate(InputSchema):
+    name: str
+    description: str = ""
+
+
+class ProjectResponse(EntityResponse):
+    name: str
+    description: str = ""
+
+
+class MediaAssetCreate(InputSchema):
+    project_id: str
+    filename: str
+    storage_path: str
+    media_type: str = "application/octet-stream"
+    size_bytes: int | None = None
+
+
+class MediaAssetResponse(EntityResponse):
+    project_id: str
+    filename: str
+    storage_path: str
+    media_type: str
+    size_bytes: int | None = None
+
+
+class ProviderCreate(InputSchema):
+    name: str
+    provider_type: str
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProviderResponse(EntityResponse):
+    name: str
+    provider_type: str
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class VoiceProfileCreate(InputSchema):
+    project_id: str | None = None
+    provider_id: str | None = None
+    name: str
+    voice_id: str
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class VoiceProfileResponse(EntityResponse):
+    project_id: str | None = None
+    provider_id: str | None = None
+    name: str
+    voice_id: str
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConversationCreate(InputSchema):
+    project_id: str
+    title: str = ""
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ConversationResponse(EntityResponse):
+    project_id: str
+    title: str = ""
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ScriptVersionCreate(InputSchema):
+    project_id: str
+    version: int
+    content: str
+
+
+class ScriptVersionResponse(EntityResponse):
+    project_id: str
+    version: int
+    content: str
+
+
+class CoverVersionCreate(InputSchema):
+    project_id: str
+    version: int
+    image_path: str
+    prompt: str = ""
+
+
+class CoverVersionResponse(EntityResponse):
+    project_id: str
+    version: int
+    image_path: str
+    prompt: str = ""
+
+
+class RenderTaskCreate(InputSchema):
+    project_id: str
+    task_type: str
+    input_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class RenderTaskUpdate(InputSchema):
+    status: TaskStatus | None = None
+    progress: float | None = Field(default=None, ge=0, le=100)
+    current_step: str | None = None
+    error_message: str | None = None
+    output_json: dict[str, Any] | None = None
+
+
+class RenderTaskResponse(EntityResponse):
+    project_id: str
+    task_type: str
+    status: TaskStatus
+    progress: float
+    current_step: str | None = None
+    error_message: str | None = None
+    input_json: dict[str, Any] = Field(default_factory=dict)
+    output_json: dict[str, Any] = Field(default_factory=dict)
