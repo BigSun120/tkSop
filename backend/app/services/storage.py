@@ -79,7 +79,9 @@ class ProjectStorage:
         else:
             if str(self.database_path) != ":memory:":
                 self.database_path.parent.mkdir(parents=True, exist_ok=True)
-            self.connection = sqlite3.connect(str(self.database_path))
+            self.connection = sqlite3.connect(
+                str(self.database_path), check_same_thread=False
+            )
             self.connection.row_factory = sqlite3.Row
         init_db(self.connection)
 
@@ -100,6 +102,10 @@ class ProjectStorage:
         except ValueError as exc:
             raise PathTraversalError(f"path leaves workspace: {path}") from exc
         return resolved
+
+    def resolve_workspace_path(self, path: str | Path) -> Path:
+        """Resolve an existing or prospective path while enforcing workspace bounds."""
+        return self._within_workspace(Path(path).expanduser())
 
     def _resolve_database_path(self, database_path: str | Path) -> Path:
         if str(database_path) == ":memory:":
@@ -264,6 +270,7 @@ class ProjectStorage:
                 "storage_path",
                 "media_type",
                 "size_bytes",
+                "metadata_json",
                 "created_at",
                 "updated_at",
             ], [
@@ -273,6 +280,7 @@ class ProjectStorage:
                 entity.storage_path,
                 entity.media_type,
                 entity.size_bytes,
+                _json(entity.metadata),
                 *timestamps,
             ]
         if isinstance(entity, Provider):
@@ -368,6 +376,7 @@ class ProjectStorage:
         data["created_at"] = datetime.fromisoformat(data["created_at"])
         data["updated_at"] = datetime.fromisoformat(data["updated_at"])
         json_columns: dict[type[Entity], tuple[tuple[str, str], ...]] = {
+            MediaAsset: (("metadata_json", "metadata"),),
             Provider: (("config_json", "config"),),
             VoiceProfile: (("settings_json", "settings"),),
             Conversation: (("messages_json", "messages"),),

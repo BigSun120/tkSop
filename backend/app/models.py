@@ -37,6 +37,7 @@ class MediaAsset(Entity):
     storage_path: str
     media_type: str = "application/octet-stream"
     size_bytes: int | None = None
+    metadata: JSONDict = field(default_factory=dict)
 
 
 @dataclass

@@ -52,6 +52,7 @@ def init_db(connection: sqlite3.Connection) -> None:
             storage_path TEXT NOT NULL,
             media_type TEXT NOT NULL,
             size_bytes INTEGER,
+            metadata_json TEXT NOT NULL DEFAULT '{}',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             FOREIGN KEY (project_id) REFERENCES projects(id)
@@ -127,6 +128,14 @@ def init_db(connection: sqlite3.Connection) -> None:
         );
         """
     )
+    media_columns = {
+        row[1]
+        for row in connection.execute("PRAGMA table_info(media_assets)")
+    }
+    if "metadata_json" not in media_columns:
+        connection.execute(
+            "ALTER TABLE media_assets ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'"
+        )
     connection.commit()
 
 

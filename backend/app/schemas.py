@@ -32,6 +32,7 @@ class MediaAssetCreate(InputSchema):
     storage_path: str
     media_type: str = "application/octet-stream"
     size_bytes: int | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class MediaAssetResponse(EntityResponse):
@@ -40,6 +41,11 @@ class MediaAssetResponse(EntityResponse):
     storage_path: str
     media_type: str
     size_bytes: int | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProjectDetailResponse(ProjectResponse):
+    assets: list[MediaAssetResponse] = Field(default_factory=list)
 
 
 class ProviderCreate(InputSchema):
