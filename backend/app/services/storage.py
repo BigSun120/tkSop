@@ -33,6 +33,18 @@ class FileSizeLimitError(ValueError):
 
 ModelT = TypeVar("ModelT", bound=Entity)
 
+
+def _is_link_or_junction(path: Path) -> bool:
+    if path.is_symlink() or os.path.islink(path):
+        return True
+    try:
+        attributes = os.lstat(path).st_file_attributes
+    except (AttributeError, OSError):
+        return False
+    # FILE_ATTRIBUTE_REPARSE_POINT covers Windows junctions on Python 3.11,
+    # where Path.is_junction() is not available yet.
+    return bool(attributes & 0x400)
+
 _MODEL_TABLE: dict[type[Entity], str] = {
     Project: "projects",
     MediaAsset: "media_assets",
@@ -112,7 +124,7 @@ class ProjectStorage:
             current = self.workspace_root
             for part in relative_candidate.parts:
                 current /= part
-                if current.exists() and (current.is_symlink() or os.path.islink(current)):
+                if current.exists() and _is_link_or_junction(current):
                     raise PathTraversalError(
                         f"symlink or junction is not allowed in workspace paths: {current}"
                     )
