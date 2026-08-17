@@ -1,6 +1,7 @@
 import json
 import os
 from threading import RLock
+from contextlib import contextmanager
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -43,17 +44,26 @@ class EditorService:
         self.projects = ProjectService(storage)
 
     def get(self, project_id: str, source_asset_id: str | None = None) -> EditDecision:
-        decision_path = self._decision_path(project_id)
+        asset = self._select_video_asset(project_id, source_asset_id)
+        decision_path = self._decision_path(project_id, source_asset_id)
+        with EDIT_DECISIONS_LOCK, self._file_lock(decision_path):
+            return self._get_or_create(project_id, asset, decision_path)
+
+    def _get_or_create(self, project_id: str, asset: Any, decision_path: Path) -> EditDecision:
         if decision_path.exists():
             decision = self._read_decision(decision_path)
             self._get_video_asset(project_id, decision.source_asset_id)
-            if source_asset_id is not None and source_asset_id != decision.source_asset_id:
-                raise EditorValidationError(
-                    "source asset does not match the persisted editor decision"
-                )
+            if decision.source_asset_id != asset.id:
+                raise EditorValidationError("source asset does not match the persisted editor decision")
             return decision
 
-        asset = self._select_video_asset(project_id, source_asset_id)
+        legacy_path = self._decision_path(project_id)
+        if legacy_path.exists():
+            legacy = self._read_decision(legacy_path)
+            if legacy.source_asset_id == asset.id:
+                self._write_decision(project_id, legacy, decision_path)
+                return legacy
+
         duration = asset.metadata.get("duration")
         if not isinstance(duration, (int, float)) or isinstance(duration, bool):
             raise EditorValidationError(
@@ -63,20 +73,23 @@ class EditorService:
             decision = EditDecision.default(asset.id, float(duration))
         except EditDecisionError as exc:
             raise EditorValidationError(str(exc)) from exc
-        self._write_decision(project_id, decision)
+        self._write_decision(project_id, decision, decision_path)
         return decision
 
     def split(
         self, project_id: str, time: float, source_asset_id: str | None = None
     ) -> EditDecision:
         with EDIT_DECISIONS_LOCK:
-            decision = self.get(project_id, source_asset_id)
-            try:
-                decision.split_at(time)
-            except EditDecisionError as exc:
-                raise EditorValidationError(str(exc)) from exc
-            self._write_decision(project_id, decision)
-            return decision
+            asset = self._select_video_asset(project_id, source_asset_id)
+            decision_path = self._decision_path(project_id, source_asset_id)
+            with self._file_lock(decision_path):
+                decision = self._get_or_create(project_id, asset, decision_path)
+                try:
+                    decision.split_at(time)
+                except EditDecisionError as exc:
+                    raise EditorValidationError(str(exc)) from exc
+                self._write_decision(project_id, decision, decision_path)
+                return decision
 
     def delete(
         self,
@@ -88,29 +101,33 @@ class EditorService:
         end: float | None = None,
     ) -> EditDecision:
         with EDIT_DECISIONS_LOCK:
-            decision = self.get(project_id, source_asset_id)
-            try:
-                if segment_id is not None:
-                    decision.delete_segment(segment_id)
-                elif start is not None and end is not None:
-                    decision.delete_range(start, end)
-                else:
-                    raise EditDecisionError(
-                        "provide either segment_id or both start and end"
-                    )
-            except EditDecisionError as exc:
-                raise EditorValidationError(str(exc)) from exc
-            self._write_decision(project_id, decision)
-            return decision
+            asset = self._select_video_asset(project_id, source_asset_id)
+            decision_path = self._decision_path(project_id, source_asset_id)
+            with self._file_lock(decision_path):
+                decision = self._get_or_create(project_id, asset, decision_path)
+                try:
+                    if segment_id is not None:
+                        decision.delete_segment(segment_id)
+                    elif start is not None and end is not None:
+                        decision.delete_range(start, end)
+                    else:
+                        raise EditDecisionError("provide either segment_id or both start and end")
+                except EditDecisionError as exc:
+                    raise EditorValidationError(str(exc)) from exc
+                self._write_decision(project_id, decision, decision_path)
+                return decision
 
     def restore(
         self, project_id: str, source_asset_id: str | None = None
     ) -> EditDecision:
         with EDIT_DECISIONS_LOCK:
-            decision = self.get(project_id, source_asset_id)
-            decision.restore_default()
-            self._write_decision(project_id, decision)
-            return decision
+            asset = self._select_video_asset(project_id, source_asset_id)
+            decision_path = self._decision_path(project_id, source_asset_id)
+            with self._file_lock(decision_path):
+                decision = self._get_or_create(project_id, asset, decision_path)
+                decision.restore_default()
+                self._write_decision(project_id, decision, decision_path)
+                return decision
 
     def _select_video_asset(self, project_id: str, source_asset_id: str | None) -> Any:
         assets = self.projects.list_assets(project_id)
@@ -140,9 +157,37 @@ class EditorService:
             raise EditorAssetNotFoundError(f"Video asset not found: {asset_id}")
         return asset
 
-    def _decision_path(self, project_id: str) -> Path:
+    def _decision_path(self, project_id: str, source_asset_id: str | None = None) -> Path:
         self.projects.get_project(project_id)
-        return self.storage.project_dir(project_id) / EDIT_DECISIONS_FILENAME
+        project_dir = self.storage.project_dir(project_id)
+        if source_asset_id is None:
+            return project_dir / EDIT_DECISIONS_FILENAME
+        safe_asset_id = self.storage._safe_segment(source_asset_id, "source asset id")
+        return project_dir / f"edit_decisions-{safe_asset_id}.json"
+
+    @contextmanager
+    def _file_lock(self, path: Path):
+        lock_path = path.with_name(f".{path.name}.lock")
+        descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                os.write(descriptor, b"0")
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
 
     @staticmethod
     def _read_decision(path: Path) -> EditDecision:
@@ -154,8 +199,8 @@ class EditorService:
         except (OSError, json.JSONDecodeError, EditDecisionError) as exc:
             raise EditorPersistenceError("Could not read edit decisions") from exc
 
-    def _write_decision(self, project_id: str, decision: EditDecision) -> None:
-        path = self._decision_path(project_id)
+    def _write_decision(self, project_id: str, decision: EditDecision, path: Path | None = None) -> None:
+        path = path or self._decision_path(project_id, decision.source_asset_id)
         temp_path = path.with_name(f".{path.name}.{os.urandom(8).hex()}.tmp")
         try:
             temp_path.write_text(

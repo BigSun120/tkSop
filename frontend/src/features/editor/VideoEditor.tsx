@@ -57,9 +57,13 @@ export function VideoEditor({ projectId, videoAssets }: VideoEditorProps) {
         setFeedback(success);
       }
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : "Edit operation failed");
+      if (contextRef.current.projectId === projectId && contextRef.current.assetId === selectedVideoAsset?.id) {
+        setFeedback(error instanceof Error ? error.message : "Edit operation failed");
+      }
     } finally {
-      setBusy(false);
+      if (contextRef.current.projectId === projectId && contextRef.current.assetId === selectedVideoAsset?.id) {
+        setBusy(false);
+      }
     }
   };
 

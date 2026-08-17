@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react";
+import { useMemo, type ChangeEvent } from "react";
 
 import { VideoEditor } from "../editor/VideoEditor";
 import type { ProjectDetail } from "../../lib/api";
@@ -55,8 +55,11 @@ export function ProjectWorkspace({
   const isDuplicate = (filename: string) =>
     project.assets.some((asset) => asset.filename.toLowerCase() === filename.toLowerCase());
 
-  const videoAssets = project.assets.filter(
-    (asset) => asset.media_type.startsWith("video/") || asset.metadata.kind === "video",
+  const videoAssets = useMemo(
+    () => project.assets.filter(
+      (asset) => asset.media_type.startsWith("video/") || asset.metadata.kind === "video",
+    ),
+    [project.assets],
   );
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
