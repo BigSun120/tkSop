@@ -59,23 +59,18 @@ class ProjectStorage:
         self.workspace_root.mkdir(parents=True, exist_ok=True)
         self._owns_connection = connection is None
 
+        if connection is not None and database_path is None:
+            configured_database = ":memory:"
+        elif database_path is None:
+            configured_database = settings.database_path
+        else:
+            configured_database = database_path
+        self.database_path = self._resolve_database_path(configured_database)
+
         if connection is not None:
             self.connection = connection
             self.connection.row_factory = sqlite3.Row
-            self.database_path = Path(database_path or ":memory:")
         else:
-            configured_database = (
-                settings.database_path if database_path is None else database_path
-            )
-            if str(configured_database) == ":memory:":
-                self.database_path = Path(":memory:")
-            else:
-                configured_path = Path(configured_database)
-                self.database_path = (
-                    configured_path
-                    if configured_path.is_absolute()
-                    else self.workspace_root / configured_path
-                )
             if str(self.database_path) != ":memory:":
                 self.database_path.parent.mkdir(parents=True, exist_ok=True)
             self.connection = sqlite3.connect(str(self.database_path))
@@ -99,6 +94,17 @@ class ProjectStorage:
         except ValueError as exc:
             raise PathTraversalError(f"path leaves workspace: {path}") from exc
         return resolved
+
+    def _resolve_database_path(self, database_path: str | Path) -> Path:
+        if str(database_path) == ":memory:":
+            return Path(":memory:")
+        configured_path = Path(database_path).expanduser()
+        candidate = (
+            configured_path
+            if configured_path.is_absolute()
+            else self.workspace_root / configured_path
+        )
+        return self._within_workspace(candidate)
 
     @staticmethod
     def _safe_segment(value: str, label: str) -> str:

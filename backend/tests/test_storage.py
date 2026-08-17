@@ -21,9 +21,10 @@ from app.services.storage import PathTraversalError, ProjectStorage
 
 @pytest.fixture
 def storage(tmp_path: Path) -> ProjectStorage:
+    workspace_root = tmp_path / "workspace"
     return ProjectStorage(
-        workspace_root=tmp_path / "workspace",
-        database_path=tmp_path / "state.sqlite3",
+        workspace_root=workspace_root,
+        database_path=workspace_root / "state.sqlite3",
     )
 
 
@@ -201,3 +202,33 @@ def test_project_and_filename_path_traversal_are_rejected(
         storage.source_file_path("project-1", "../outside.mp4")
     with pytest.raises(PathTraversalError):
         storage.source_file_path("project-1", "nested/outside.mp4")
+
+
+def test_database_paths_outside_workspace_are_rejected(tmp_path: Path) -> None:
+    workspace_root = tmp_path / "workspace"
+
+    with pytest.raises(PathTraversalError):
+        ProjectStorage(
+            workspace_root=workspace_root,
+            database_path=tmp_path / "outside.sqlite3",
+        )
+    with pytest.raises(PathTraversalError):
+        ProjectStorage(
+            workspace_root=workspace_root,
+            database_path=Path("../outside.sqlite3"),
+        )
+
+
+def test_external_connection_does_not_bypass_database_path_boundary(
+    tmp_path: Path,
+) -> None:
+    connection = sqlite3.connect(":memory:")
+    try:
+        with pytest.raises(PathTraversalError):
+            ProjectStorage(
+                workspace_root=tmp_path / "workspace",
+                database_path=tmp_path / "outside.sqlite3",
+                connection=connection,
+            )
+    finally:
+        connection.close()

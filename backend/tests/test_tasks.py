@@ -9,9 +9,10 @@ from app.tasks.runner import InvalidTaskTransition, TaskRunner
 
 @pytest.fixture
 def runner(tmp_path: Path) -> TaskRunner:
+    workspace_root = tmp_path / "workspace"
     storage = ProjectStorage(
-        workspace_root=tmp_path / "workspace",
-        database_path=tmp_path / "state.sqlite3",
+        workspace_root=workspace_root,
+        database_path=workspace_root / "state.sqlite3",
     )
     project = storage.create(Project(name="Task project"))
     return TaskRunner(storage, project.id)
