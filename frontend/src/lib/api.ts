@@ -80,6 +80,8 @@ export type ScriptVersion = {
   updated_at: string;
 };
 
+export type ScriptVersionSaveRequest = { content: string };
+
 export type ScriptGenerateResponse = {
   conversation_id: string;
   version: ScriptVersion;
@@ -287,6 +289,14 @@ export const voicesApi = {
 export const scriptsApi = {
   list(projectId: string): Promise<ScriptVersion[]> {
     return request<ScriptVersion[]>(`/api/projects/${encodeURIComponent(projectId)}/scripts`);
+  },
+
+  saveVersion(projectId: string, payload: ScriptVersionSaveRequest): Promise<ScriptVersion> {
+    return request<ScriptVersion>(`/api/projects/${encodeURIComponent(projectId)}/scripts/versions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
   },
 
   generate(projectId: string, payload: { topic: string; instruction: string; conversation_id?: string }): Promise<ScriptGenerateResponse> {
