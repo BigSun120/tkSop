@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .models import TaskStatus
 
@@ -19,6 +19,14 @@ class EntityResponse(InputSchema):
 class ProjectCreate(InputSchema):
     name: str
     description: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        normalized_name = value.strip()
+        if not normalized_name:
+            raise ValueError("Project name cannot be empty")
+        return normalized_name
 
 
 class ProjectUpdate(InputSchema):

@@ -1,4 +1,5 @@
 import sqlite3
+import subprocess
 from collections.abc import Iterator
 from dataclasses import is_dataclass
 from pathlib import Path
@@ -209,6 +210,86 @@ def test_project_and_filename_path_traversal_are_rejected(
         storage.source_file_path("project-1", "../outside.mp4")
     with pytest.raises(PathTraversalError):
         storage.source_file_path("project-1", "nested/outside.mp4")
+
+
+def test_workspace_symlink_to_sibling_project_is_rejected(
+    storage: ProjectStorage,
+) -> None:
+    project_b = storage.project_dir("project-b")
+    project_a = project_b.parent / "project-a"
+    try:
+        project_a.symlink_to(project_b, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink unavailable: {exc}")
+
+    with pytest.raises(PathTraversalError, match="symlink or junction"):
+        storage.save_source_file("project-a", "should-not-write.txt", b"nope")
+
+    assert not (project_b / "source" / "should-not-write.txt").exists()
+
+
+def test_workspace_symlink_to_outside_is_rejected(
+    storage: ProjectStorage,
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = storage.workspace_root / "incoming-link"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"directory symlink unavailable: {exc}")
+
+    with pytest.raises(PathTraversalError, match="symlink or junction"):
+        storage.resolve_workspace_path(link / "file.txt")
+
+
+def test_delete_project_keeps_directory_when_database_transaction_fails(
+    storage: ProjectStorage,
+) -> None:
+    project = storage.create_project(Project(name="Keep files on failure"))
+    project_dir = storage.workspace_root / "projects" / project.id
+    marker = project_dir / "source" / "marker.txt"
+    marker.write_text("keep", encoding="utf-8")
+    storage.connection.execute(
+        """
+        CREATE TRIGGER fail_project_delete
+        BEFORE DELETE ON projects
+        BEGIN
+            SELECT RAISE(ABORT, 'forced delete failure');
+        END
+        """
+    )
+    storage.connection.commit()
+
+    with pytest.raises(sqlite3.IntegrityError, match="forced delete failure"):
+        storage.delete_project(project.id)
+
+    assert project_dir.is_dir()
+    assert marker.read_text(encoding="utf-8") == "keep"
+    assert storage.get_project(project.id) is not None
+
+
+def test_delete_project_keeps_committed_orphan_directory_when_cleanup_fails(
+    storage: ProjectStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = storage.create_project(Project(name="Recoverable cleanup"))
+    project_dir = storage.workspace_root / "projects" / project.id
+    marker = project_dir / "source" / "marker.txt"
+    marker.write_text("keep", encoding="utf-8")
+
+    def fail_cleanup(path: Path) -> None:
+        assert path == project_dir
+        raise OSError("forced cleanup failure")
+
+    monkeypatch.setattr("app.services.storage.shutil.rmtree", fail_cleanup)
+
+    with pytest.raises(OSError, match="forced cleanup failure"):
+        storage.delete_project(project.id)
+
+    assert storage.get_project(project.id) is None
+    assert marker.read_text(encoding="utf-8") == "keep"
 
 
 def test_database_paths_outside_workspace_are_rejected(tmp_path: Path) -> None:

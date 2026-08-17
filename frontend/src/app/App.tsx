@@ -106,7 +106,7 @@ export default function App() {
       <header style={{ borderBottom: "1px solid #d9dee8", padding: "20px 28px" }}>
         <h1 style={{ margin: 0 }}>口播视频生产工作台</h1>
       </header>
-      {error && <p role="alert" style={{ color: "#b42318", padding: "0 28px" }}>{error}</p>}
+      {error && importStatus !== "error" && <p role="alert" style={{ color: "#b42318", padding: "0 28px" }}>{error}</p>}
       {showCreateForm && (
         <form onSubmit={createProject} style={{ borderBottom: "1px solid #d9dee8", display: "grid", gap: 8, padding: 20 }}>
           <label>

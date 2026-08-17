@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import shutil
 from datetime import datetime
@@ -101,6 +102,20 @@ class ProjectStorage:
         self.close()
 
     def _within_workspace(self, path: Path) -> Path:
+        candidate = path if path.is_absolute() else self.workspace_root / path
+        lexical_candidate = Path(os.path.abspath(candidate))
+        try:
+            relative_candidate = lexical_candidate.relative_to(self.workspace_root)
+        except ValueError:
+            relative_candidate = None
+        if relative_candidate is not None:
+            current = self.workspace_root
+            for part in relative_candidate.parts:
+                current /= part
+                if current.exists() and (current.is_symlink() or os.path.islink(current)):
+                    raise PathTraversalError(
+                        f"symlink or junction is not allowed in workspace paths: {current}"
+                    )
         resolved = path.resolve()
         try:
             resolved.relative_to(self.workspace_root)
@@ -278,11 +293,6 @@ class ProjectStorage:
         project_dir = self._within_workspace(projects_dir / self._safe_segment(project_id, "project id"))
         if project_dir.parent != projects_dir or project_dir.name != project_id:
             raise PathTraversalError("project directory is outside the projects root")
-        if project_dir.exists():
-            if not project_dir.is_dir():
-                raise PathTraversalError("project directory is not a directory")
-            shutil.rmtree(project_dir)
-
         try:
             self.connection.execute("BEGIN")
             for table in (
@@ -299,6 +309,11 @@ class ProjectStorage:
         except Exception:
             self.connection.rollback()
             raise
+
+        if project_dir.exists():
+            if not project_dir.is_dir():
+                raise PathTraversalError("project directory is not a directory")
+            shutil.rmtree(project_dir)
 
     def create_task(self, task: RenderTask) -> RenderTask:
         return self.create(task)

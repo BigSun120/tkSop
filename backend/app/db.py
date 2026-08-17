@@ -31,6 +31,7 @@ def connect() -> sqlite3.Connection:
     database_path = get_database_path()
     database_path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(database_path)
+    connection.execute("PRAGMA foreign_keys = ON")
     connection.row_factory = sqlite3.Row
     init_db(connection)
     return connection
@@ -162,6 +163,7 @@ MIGRATIONS: dict[int, Migration] = {
 
 def init_db(connection: sqlite3.Connection) -> None:
     """Apply small, ordered SQLite migrations without introducing an ORM."""
+    connection.execute("PRAGMA foreign_keys = ON")
     connection.execute(
         "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
     )

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings, settings
-from app.db import SCHEMA_VERSION, get_database_path, init_db
+from app.db import SCHEMA_VERSION, connect, get_database_path, init_db
 
 
 def test_relative_database_path_uses_workspace_root(monkeypatch, tmp_path: Path) -> None:
@@ -53,6 +53,21 @@ def test_settings_support_workspace_and_database_environment_overrides(
 
     assert configured.workspace_root == tmp_path
     assert configured.database_path == "custom/database.sqlite3"
+
+
+def test_reopened_connections_enable_foreign_keys(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings, "workspace_root", tmp_path / "workspace")
+    monkeypatch.setattr(settings, "database_path", "state.sqlite3")
+
+    first = connect()
+    first.close()
+    second = connect()
+    try:
+        assert second.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    finally:
+        second.close()
 
 
 def test_old_database_is_upgraded_by_ordered_migrations(tmp_path: Path) -> None:

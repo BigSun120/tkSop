@@ -62,6 +62,13 @@ class MediaProbeError(RuntimeError):
     pass
 
 
+def _normalize_project_name(name: str) -> str:
+    normalized_name = name.strip()
+    if not normalized_name:
+        raise ValueError("Project name cannot be empty")
+    return normalized_name
+
+
 def _fraction_to_float(value: Any) -> float | None:
     if not isinstance(value, str) or not value or value in {"0/0", "N/A"}:
         return None
@@ -193,17 +200,16 @@ class ProjectService:
         self.storage = storage
 
     def create_project(self, name: str, description: str = "") -> Project:
-        return self.storage.create(Project(name=name, description=description))
+        return self.storage.create(
+            Project(name=_normalize_project_name(name), description=description)
+        )
 
     def update_project(
         self, project_id: str, *, name: str | None = None, description: str | None = None
     ) -> Project:
         project = self.get_project(project_id)
         if name is not None:
-            normalized_name = name.strip()
-            if not normalized_name:
-                raise ValueError("Project name cannot be empty")
-            project.name = normalized_name
+            project.name = _normalize_project_name(name)
         if description is not None:
             project.description = description
         return self.storage.update(project)

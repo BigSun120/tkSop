@@ -56,6 +56,30 @@ def test_project_create_list_and_detail(project_client: tuple[TestClient, Projec
     assert detail.json() == {**created, "assets": []}
 
 
+@pytest.mark.parametrize("name", ["", "   ", "\t\n"])
+def test_project_create_rejects_empty_or_whitespace_name(
+    project_client: tuple[TestClient, ProjectStorage], name: str
+) -> None:
+    client, storage = project_client
+
+    response = client.post("/api/projects", json={"name": name})
+
+    assert response.status_code == 422
+    assert "Project name cannot be empty" in response.json()["detail"][0]["msg"]
+    assert (
+        storage.connection.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+    )
+
+
+def test_project_service_rejects_empty_or_whitespace_name(
+    project_client: tuple[TestClient, ProjectStorage],
+) -> None:
+    _, storage = project_client
+
+    with pytest.raises(ValueError, match="Project name cannot be empty"):
+        ProjectService(storage).create_project(" \t\n")
+
+
 def test_project_detail_returns_404_for_unknown_project(
     project_client: tuple[TestClient, ProjectStorage],
 ) -> None:
