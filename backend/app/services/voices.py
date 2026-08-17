@@ -117,6 +117,7 @@ class VoiceService:
         client: MiniMaxClient,
         model: str | None = None,
         prompt_text: str | None = None,
+        default_model: str | None = None,
     ) -> VoiceProfile:
         if not name.strip():
             raise VoiceServiceError("voice name cannot be empty")
@@ -139,7 +140,7 @@ class VoiceService:
             voice_id=returned_voice_id,
             settings={
                 "provider": "minimax",
-                "model": model or settings.minimax_model,
+                "model": model or default_model or settings.minimax_model,
                 "file_id": file_id,
                 "original_path": _relative(self.storage.workspace_root, original_path),
                 "original_size_bytes": size,
@@ -159,6 +160,7 @@ class VoiceService:
         speed: float = 1.0,
         pitch: int = 0,
         volume: float = 1.0,
+        default_model: str | None = None,
     ) -> tuple[VoiceProfile, str, int]:
         if not text.strip():
             raise VoiceServiceError("text cannot be empty")
@@ -168,7 +170,7 @@ class VoiceService:
         audio = client.synthesize(
             text=text,
             voice_id=profile.voice_id,
-            model=model or profile.settings.get("model") or settings.minimax_model,
+            model=model or profile.settings.get("model") or default_model or settings.minimax_model,
             speed=speed,
             pitch=pitch,
             volume=volume,

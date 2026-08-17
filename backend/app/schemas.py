@@ -10,6 +10,31 @@ class InputSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ProviderSettingsResponse(InputSchema):
+    id: str
+    label: str
+    configured: bool
+    masked_api_key: str | None = None
+    base_url: str
+    model: str
+    timeout_seconds: float
+
+
+class SettingsResponse(InputSchema):
+    providers: list[ProviderSettingsResponse]
+
+
+class ProviderSettingsUpdate(InputSchema):
+    api_key: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    timeout_seconds: float | None = Field(default=None, gt=0)
+
+
+class SettingsUpdate(InputSchema):
+    providers: dict[str, ProviderSettingsUpdate]
+
+
 class EntityResponse(InputSchema):
     id: str
     created_at: datetime

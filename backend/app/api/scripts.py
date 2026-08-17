@@ -1,24 +1,25 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..config import settings
 from ..providers.llm import LLMError, OpenAICompatibleClient
 from ..schemas import ScriptGenerateRequest, ScriptGenerateResponse, ScriptVersionResponse
 from ..services.scripts import ScriptNotFoundError, ScriptService, ScriptServiceError
 from ..services.storage import ProjectStorage
+from ..services.settings import effective_provider_config
 from .projects import get_project_storage
 
 
 router = APIRouter(prefix="/api/projects/{project_id}/scripts", tags=["scripts"])
 
 
-def _client() -> OpenAICompatibleClient:
-    if not settings.llm_api_key:
+def _client(storage: ProjectStorage) -> OpenAICompatibleClient:
+    config = effective_provider_config(storage, "llm")
+    if not config.get("api_key"):
         raise HTTPException(status_code=503, detail="LLM API key is not configured")
     return OpenAICompatibleClient(
-        settings.llm_api_key,
-        base_url=settings.llm_base_url,
-        model=settings.llm_model,
-        timeout=settings.llm_timeout_seconds,
+        config["api_key"],
+        base_url=config["base_url"],
+        model=config["model"],
+        timeout=config["timeout_seconds"],
     )
 
 
@@ -37,7 +38,7 @@ def generate_script(
     payload: ScriptGenerateRequest,
     storage: ProjectStorage = Depends(get_project_storage),
 ) -> ScriptGenerateResponse:
-    client = _client()
+    client = _client(storage)
     try:
         conversation, version = ScriptService(storage).generate(
             project_id,

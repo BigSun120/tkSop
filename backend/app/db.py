@@ -5,7 +5,7 @@ from pathlib import Path
 from .config import settings
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 Migration = Callable[[sqlite3.Connection], None]
 
 
@@ -155,9 +155,23 @@ def _migration_2_add_import_fields(connection: sqlite3.Connection) -> None:
         )
 
 
+def _migration_3_add_app_settings(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_settings (
+            provider_id TEXT PRIMARY KEY,
+            config_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 MIGRATIONS: dict[int, Migration] = {
     1: _migration_1_create_tables,
     2: _migration_2_add_import_fields,
+    3: _migration_3_add_app_settings,
 }
 
 

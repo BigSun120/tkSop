@@ -17,7 +17,7 @@ const project: ProjectDetail = {
 };
 
 function renderWorkspace(overrides: Partial<Parameters<typeof ProjectWorkspace>[0]> = {}) {
-  return render(
+  const view = render(
     <ProjectWorkspace
       project={project}
       importing={false}
@@ -33,39 +33,37 @@ function renderWorkspace(overrides: Partial<Parameters<typeof ProjectWorkspace>[
       {...overrides}
     />,
   );
+  fireEvent.click(screen.getByRole("button", { name: "素材与剪辑" }));
+  return view;
 }
 
 describe("App", () => {
-  it("renders the product name and new project action", () => {
+  it("renders the product name and new project actions", () => {
     render(<App />);
 
-    expect(screen.getByText("口播视频生产工作台")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "新建项目" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "口播视频生产工作台" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "新建项目" }).length).toBeGreaterThan(0);
   });
 });
 
 describe("ProjectWorkspace", () => {
-  it("renders the four workflow sections and import controls", () => {
+  it("renders the workflow tabs and import controls", () => {
     renderWorkspace();
 
-    expect(screen.getByRole("heading", { name: "content" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "media/editing" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "cover" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "render" })).toBeTruthy();
-    expect(screen.getByLabelText("上传文件（copy）")).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "导入模式" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "素材与剪辑" })).toBeTruthy();
+    expect(screen.getByLabelText("上传文件")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "导入方式" })).toBeTruthy();
     expect(screen.getByTestId("import-status").getAttribute("aria-live")).toBe("polite");
   });
 
   it.each([
-    ["success", "已成功导入 clip.txt"],
+    ["success", "已成功导入：clip.txt"],
     ["error", "导入失败：文件类型不支持"],
     ["duplicate", "文件已存在：clip.txt"],
   ] as [ImportStatus, string][]) (
     "shows the %s import feedback in the live status region",
     (status, message) => {
       renderWorkspace({ importStatus: status, importMessage: message });
-
       expect(screen.getByRole("status").textContent).toContain(message);
     },
   );
@@ -73,9 +71,9 @@ describe("ProjectWorkspace", () => {
   it("shows uploading feedback while import controls are disabled", () => {
     renderWorkspace({ importing: true, importStatus: "uploading" });
 
-    expect(screen.getByRole("status").textContent).toContain("导入中");
-    expect((screen.getByLabelText("上传文件（copy）") as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByRole("combobox", { name: "导入模式" }) as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toContain("正在导入");
+    expect((screen.getByLabelText("上传文件") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("combobox", { name: "导入方式" }) as HTMLSelectElement).disabled).toBe(true);
   });
 
   it("reports duplicate uploaded files without starting an upload", () => {
@@ -96,7 +94,7 @@ describe("ProjectWorkspace", () => {
     const onUpload = vi.fn();
 
     renderWorkspace({ project: duplicateProject, onDuplicate, onUpload });
-    fireEvent.change(screen.getByLabelText("上传文件（copy）"), {
+    fireEvent.change(screen.getByLabelText("上传文件"), {
       target: { files: [new File(["content"], "clip.txt", { type: "text/plain" })] },
     });
 
@@ -113,10 +111,8 @@ describe("ProjectWorkspace", () => {
       onImportLocalPath,
     });
 
-    fireEvent.change(screen.getByRole("combobox", { name: "导入模式" }), {
-      target: { value: "reference" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "导入本地路径" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "导入方式" }), { target: { value: "reference" } });
+    fireEvent.click(screen.getByRole("button", { name: "导入路径" }));
 
     expect(onImportModeChange).toHaveBeenCalledWith("reference");
     expect(onImportLocalPath).toHaveBeenCalledOnce();

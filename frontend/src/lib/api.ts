@@ -99,23 +99,62 @@ export type CoverGenerateResponse = { version: CoverVersion; reference_path: str
 export type SubtitleGenerateResponse = { subtitle_path: string; style: string };
 export type RenderResponse = { task_id: string; status: string; output_path?: string | null; target_duration?: number | null; strategy?: string | null; error_message?: string | null };
 
+export type ProviderSettings = {
+  id: "minimax" | "llm" | "image" | "stt";
+  label: string;
+  configured: boolean;
+  masked_api_key: string | null;
+  base_url: string;
+  model: string;
+  timeout_seconds: number;
+};
+
+export type SettingsResponse = { providers: ProviderSettings[] };
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, options);
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(body?.detail ?? `Request failed with status ${response.status}`);
+async function responseError(response: Response): Promise<string> {
+  const contentType = response.headers.get("content-type") ?? "";
+  const body = await response.text();
+  if (contentType.includes("application/json")) {
+    try {
+      const parsed = JSON.parse(body) as { detail?: string; message?: string };
+      if (parsed.detail || parsed.message) return parsed.detail ?? parsed.message ?? "请求失败";
+    } catch {
+      // Fall through to the human-readable fallback below.
+    }
   }
-  return (await response.json()) as T;
+  if (body.trimStart().startsWith("<!doctype") || body.trimStart().startsWith("<html")) {
+    return "后端服务没有正确响应。请确认后端已运行在 8000 端口，并检查前端 API 代理配置。";
+  }
+  return body.trim() || `请求失败（${response.status}）`;
+}
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, options);
+  } catch {
+    throw new Error("无法连接后端服务。请先启动后端，再刷新页面。 ");
+  }
+  if (!response.ok) throw new Error(await responseError(response));
+  const body = await response.text();
+  if (!body) return undefined as T;
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    throw new Error("后端返回了无法解析的响应，请检查服务状态。 ");
+  }
 }
 
 async function requestVoid(path: string, options?: RequestInit): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}${path}`, options);
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(body?.detail ?? `Request failed with status ${response.status}`);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, options);
+  } catch {
+    throw new Error("无法连接后端服务。请先启动后端，再刷新页面。 ");
   }
+  if (!response.ok) throw new Error(await responseError(response));
 }
 
 export const projectsApi = {
@@ -285,6 +324,20 @@ export const renderApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const settingsApi = {
+  get(): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings");
+  },
+
+  update(providers: Record<string, Partial<Pick<ProviderSettings, "base_url" | "model" | "timeout_seconds">> & { api_key?: string }>): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ providers }),
     });
   },
 };
