@@ -9,6 +9,7 @@ description = "Backend for the local-first spoken-video production workbench"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115,<1.0",
+    "python-multipart>=0.0.9,<1.0",
     "pydantic>=2.9,<3.0",
     "pydantic-settings>=2.6,<3.0",
 ]
