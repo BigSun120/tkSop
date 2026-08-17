@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from .api.editor import router as editor_router
 from .api.projects import router as projects_router
 from .api.render import router as render_router
+from .api.voices import router as voices_router
 from .config import settings
 
 
@@ -10,6 +11,7 @@ app = FastAPI(title=settings.app_name)
 app.include_router(projects_router)
 app.include_router(editor_router)
 app.include_router(render_router)
+app.include_router(voices_router)
 
 
 @app.get("/health")

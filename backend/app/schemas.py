@@ -123,6 +123,35 @@ class VoiceProfileResponse(EntityResponse):
     settings: dict[str, Any] = Field(default_factory=dict)
 
 
+class VoiceProfileSummary(EntityResponse):
+    project_id: str | None = None
+    name: str
+    voice_id: str
+    provider: str
+    model: str
+    original_path: str | None = None
+
+
+class VoiceCloneResponse(InputSchema):
+    profile: VoiceProfileSummary
+
+
+class VoiceSynthesizeRequest(InputSchema):
+    text: str = Field(min_length=1, max_length=10000)
+    project_id: str | None = None
+    output_filename: str | None = Field(default=None, max_length=120)
+    model: str | None = Field(default=None, max_length=120)
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    pitch: int = Field(default=0, ge=-12, le=12)
+    volume: float = Field(default=1.0, ge=0.1, le=2.0)
+
+
+class VoiceSynthesizeResponse(InputSchema):
+    profile: VoiceProfileSummary
+    output_path: str
+    size_bytes: int
+
+
 class ConversationCreate(InputSchema):
     project_id: str
     title: str = ""

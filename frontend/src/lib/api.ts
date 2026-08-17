@@ -38,6 +38,39 @@ export type EditorResponse = {
   kept_time_ranges: [number, number][];
 };
 
+export type VoiceProfile = {
+  id: string;
+  name: string;
+  voice_id: string;
+  project_id: string | null;
+  provider?: string;
+  provider_id?: string | null;
+  created_at: string;
+  updated_at: string;
+  // The backend may return these metadata fields, but the UI deliberately does not render settings.
+  model?: string | null;
+  original_path?: string | null;
+  settings?: Record<string, unknown>;
+};
+
+export type VoiceSynthesisRequest = {
+  text: string;
+  project_id?: string;
+  output_filename?: string;
+  model?: string;
+  speed?: number;
+  pitch?: number;
+  volume?: number;
+};
+
+export type VoiceSynthesisResponse = {
+  output_path: string;
+  size_bytes?: number;
+  profile?: VoiceProfile;
+  profile_id?: string;
+  voice_id?: string;
+};
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -145,6 +178,41 @@ export const editorApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(sourceAssetId ? { source_asset_id: sourceAssetId } : {}),
+    });
+  },
+};
+
+export const voicesApi = {
+  list(): Promise<VoiceProfile[]> {
+    return request<VoiceProfile[]>("/api/voices");
+  },
+
+  clone(payload: {
+    name: string;
+    voice_id: string;
+    file: File;
+    project_id?: string;
+    model?: string;
+    prompt_text?: string;
+  }): Promise<{ profile: VoiceProfile }> {
+    const form = new FormData();
+    form.append("name", payload.name);
+    form.append("voice_id", payload.voice_id);
+    form.append("file", payload.file);
+    if (payload.project_id) form.append("project_id", payload.project_id);
+    if (payload.model) form.append("model", payload.model);
+    if (payload.prompt_text) form.append("prompt_text", payload.prompt_text);
+    return request<{ profile: VoiceProfile }>("/api/voices/clone", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  synthesize(profileId: string, payload: VoiceSynthesisRequest): Promise<VoiceSynthesisResponse> {
+    return request<VoiceSynthesisResponse>(`/api/voices/${encodeURIComponent(profileId)}/synthesize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
   },
 };

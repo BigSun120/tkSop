@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     database_path: str = "data/tksop.sqlite3"
     max_import_bytes: int = 100 * 1024 * 1024
     ffprobe_timeout_seconds: float = 10.0
+    minimax_api_key: str | None = None
+    minimax_base_url: str = "https://api.minimaxi.com"
+    minimax_model: str = "speech-2.8-hd"
+    minimax_timeout_seconds: float = 120.0
+    minimax_voice_max_bytes: int = 20 * 1024 * 1024
 
 
 settings = Settings()

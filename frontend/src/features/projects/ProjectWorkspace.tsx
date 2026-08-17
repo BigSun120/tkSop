@@ -1,6 +1,7 @@
 import { useMemo, type ChangeEvent } from "react";
 
 import { VideoEditor } from "../editor/VideoEditor";
+import { VoiceWorkbench } from "../voices/VoiceWorkbench";
 import type { ProjectDetail } from "../../lib/api";
 
 export type ImportMode = "copy" | "reference";
@@ -165,6 +166,7 @@ export function ProjectWorkspace({
         )}
 
         <VideoEditor projectId={project.id} videoAssets={videoAssets} />
+        <VoiceWorkbench projectId={project.id} />
       </section>
 
       <section aria-labelledby="cover-section" style={sectionStyle}>
