@@ -4,6 +4,7 @@ import { VideoEditor } from "../editor/VideoEditor";
 import { VoiceWorkbench } from "../voices/VoiceWorkbench";
 import { ScriptWorkbench } from "../scripts/ScriptWorkbench";
 import { CoverWorkbench } from "../covers/CoverWorkbench";
+import { SubtitleWorkbench } from "../subtitles/SubtitleWorkbench";
 import type { ProjectDetail } from "../../lib/api";
 
 export type ImportMode = "copy" | "reference";
@@ -62,6 +63,10 @@ export function ProjectWorkspace({
     () => project.assets.filter(
       (asset) => asset.media_type.startsWith("video/") || asset.metadata.kind === "video",
     ),
+    [project.assets],
+  );
+  const audioAssets = useMemo(
+    () => project.assets.filter((asset) => asset.media_type.startsWith("audio/") || asset.metadata.kind === "audio"),
     [project.assets],
   );
 
@@ -182,6 +187,7 @@ export function ProjectWorkspace({
         <h3 id="render-section">render</h3>
         <p style={{ color: "#667085", marginBottom: 0 }}>合成、任务状态和导出结果将在此继续扩展。</p>
       </section>
+      <SubtitleWorkbench projectId={project.id} audioAssets={audioAssets} />
     </section>
   );
 }

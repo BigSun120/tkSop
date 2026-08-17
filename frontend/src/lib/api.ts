@@ -96,6 +96,7 @@ export type CoverVersion = {
 };
 
 export type CoverGenerateResponse = { version: CoverVersion; reference_path: string };
+export type SubtitleGenerateResponse = { subtitle_path: string; style: string };
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -260,6 +261,16 @@ export const scriptsApi = {
 export const coversApi = {
   generate(projectId: string, payload: { video_asset_id: string; prompt: string; model?: string }): Promise<CoverGenerateResponse> {
     return request<CoverGenerateResponse>(`/api/projects/${encodeURIComponent(projectId)}/covers/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const subtitlesApi = {
+  transcribe(projectId: string, payload: { audio_asset_id: string; highlight_words: string[] }): Promise<SubtitleGenerateResponse> {
+    return request<SubtitleGenerateResponse>(`/api/projects/${encodeURIComponent(projectId)}/subtitles/transcribe`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

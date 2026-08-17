@@ -213,6 +213,17 @@ class CoverGenerateResponse(InputSchema):
     reference_path: str
 
 
+class SubtitleGenerateRequest(InputSchema):
+    audio_asset_id: str
+    highlight_words: list[str] = Field(default_factory=list, max_length=50)
+    model: str | None = Field(default=None, max_length=120)
+
+
+class SubtitleGenerateResponse(InputSchema):
+    subtitle_path: str
+    style: str
+
+
 class RenderTaskCreate(InputSchema):
     project_id: str
     task_type: str

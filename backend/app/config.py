@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     image_base_url: str = "https://api.openai.com/v1"
     image_model: str = "gpt-image-1"
     image_timeout_seconds: float = 180.0
+    stt_api_key: str | None = None
+    stt_base_url: str = "https://api.openai.com/v1"
+    stt_model: str = "whisper-1"
+    stt_timeout_seconds: float = 180.0
 
 
 settings = Settings()
