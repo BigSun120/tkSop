@@ -1,8 +1,9 @@
 import json
 import sqlite3
+import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, BinaryIO, TypeVar
 
 from ..config import settings
 from ..db import init_db
@@ -23,6 +24,10 @@ from ..models import (
 
 class PathTraversalError(ValueError):
     """Raised when a requested path would leave the configured workspace."""
+
+
+class FileSizeLimitError(ValueError):
+    """Raised when a streamed file exceeds the configured import limit."""
 
 
 ModelT = TypeVar("ModelT", bound=Entity)
@@ -188,6 +193,33 @@ class ProjectStorage:
             except FileExistsError:
                 path = self._unique_path(path)
 
+    def save_source_stream(
+        self,
+        project_id: str,
+        filename: str,
+        stream: BinaryIO,
+        max_bytes: int,
+    ) -> tuple[Path, int]:
+        """Stream a source file to disk while enforcing a single-file limit."""
+        path = self.source_file_path(project_id, filename)
+        while True:
+            try:
+                size = 0
+                with path.open("xb") as target:
+                    while chunk := stream.read(1024 * 1024):
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise FileSizeLimitError(
+                                f"Asset exceeds the maximum allowed size of {max_bytes} bytes"
+                            )
+                        target.write(chunk)
+                return path, size
+            except FileExistsError:
+                path = self._unique_path(path)
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise
+
     def create(self, entity: ModelT) -> ModelT:
         table = self._table_for(entity)
         if isinstance(entity, Project):
@@ -236,6 +268,38 @@ class ProjectStorage:
     def get_project(self, project_id: str) -> Project | None:
         return self.get(Project, project_id)
 
+    def delete_project(self, project_id: str) -> None:
+        """Delete one project and only its own validated project directory."""
+        project = self.get_project(project_id)
+        if project is None:
+            raise KeyError(f"entity not found: {project_id}")
+
+        projects_dir = self._within_workspace(self.workspace_root / "projects")
+        project_dir = self._within_workspace(projects_dir / self._safe_segment(project_id, "project id"))
+        if project_dir.parent != projects_dir or project_dir.name != project_id:
+            raise PathTraversalError("project directory is outside the projects root")
+        if project_dir.exists():
+            if not project_dir.is_dir():
+                raise PathTraversalError("project directory is not a directory")
+            shutil.rmtree(project_dir)
+
+        try:
+            self.connection.execute("BEGIN")
+            for table in (
+                "media_assets",
+                "voice_profiles",
+                "conversations",
+                "script_versions",
+                "cover_versions",
+                "render_tasks",
+            ):
+                self.connection.execute(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
+            self.connection.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            raise
+
     def create_task(self, task: RenderTask) -> RenderTask:
         return self.create(task)
 
@@ -268,6 +332,8 @@ class ProjectStorage:
                 "project_id",
                 "filename",
                 "storage_path",
+                "source_path",
+                "import_mode",
                 "media_type",
                 "size_bytes",
                 "metadata_json",
@@ -278,6 +344,8 @@ class ProjectStorage:
                 entity.project_id,
                 entity.filename,
                 entity.storage_path,
+                entity.source_path,
+                entity.import_mode,
                 entity.media_type,
                 entity.size_bytes,
                 _json(entity.metadata),
