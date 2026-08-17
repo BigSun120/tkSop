@@ -51,8 +51,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .eyebrow { margin: 0 0 8px; color: var(--accent-deep); font-size: 12px; font-weight: 800; letter-spacing: 0.12em; }
 .page-title { margin: 0; color: var(--ink); font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.04em; text-wrap: balance; }
 .page-subtitle { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
-.content-wrap { width: min(1240px, 100%); margin: 0 auto; padding: clamp(24px, 4vw, 52px); }
-.content-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
+.content-wrap { width: min(1440px, 100%); margin: 0 auto; padding: clamp(24px, 4vw, 52px); }
+.content-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 22px; align-items: start; }
+.content-grid > * { min-width: 0; }
 .card { border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
 .card-soft { border: 1px solid var(--line); border-radius: 18px; background: var(--surface-soft); }
 .card-pad { padding: clamp(20px, 3vw, 30px); }
