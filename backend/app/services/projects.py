@@ -4,10 +4,15 @@ import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
+from ..config import settings
 from ..models import MediaAsset, Project
-from .storage import PathTraversalError, ProjectStorage
+from .storage import (
+    FileSizeLimitError,
+    PathTraversalError,
+    ProjectStorage,
+)
 
 
 SUPPORTED_EXTENSIONS = {
@@ -34,6 +39,7 @@ MEDIA_KINDS = {
 }
 TEXT_EXTENSIONS = {".txt", ".md", ".docx"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".webp"}
+IMPORT_MODES = {"copy", "reference"}
 
 
 class ProjectNotFoundError(KeyError):
@@ -44,12 +50,20 @@ class UnsupportedAssetError(ValueError):
     pass
 
 
+class InvalidImportModeError(ValueError):
+    pass
+
+
+class AssetTooLargeError(ValueError):
+    pass
+
+
 class MediaProbeError(RuntimeError):
     pass
 
 
-def _fraction_to_float(value: str | None) -> float | None:
-    if not value or value in {"0/0", "N/A"}:
+def _fraction_to_float(value: Any) -> float | None:
+    if not isinstance(value, str) or not value or value in {"0/0", "N/A"}:
         return None
     try:
         numerator, denominator = value.split("/", 1)
@@ -69,43 +83,61 @@ def _number(value: Any) -> int | float | None:
 
 
 def probe_media(path: Path, *, ffprobe_binary: str | None = None) -> dict[str, Any]:
-    """Extract media metadata without performing any rendering or transcoding."""
+    """Extract media metadata and normalize every probe failure for the API."""
     executable = ffprobe_binary or shutil.which("ffprobe")
     if not executable:
         raise MediaProbeError(
             "FFprobe is not installed; install FFmpeg/FFprobe to import video or audio files"
         )
 
-    completed = subprocess.run(
-        [
-            executable,
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration:stream=codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate",
-            "-of",
-            "json",
-            str(path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            [
+                executable,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration:stream=codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate",
+                "-of",
+                "json",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=settings.ffprobe_timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise MediaProbeError(
+            f"FFprobe timed out while reading {path.name}; the file may be invalid or too large"
+        ) from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise MediaProbeError(f"Could not start FFprobe for {path.name}: {exc}") from exc
+
     if completed.returncode != 0:
-        message = completed.stderr.strip() or "the file is not a readable media file"
+        message = str(completed.stderr or "").strip() or "the file is not a readable media file"
         raise MediaProbeError(f"FFprobe could not parse {path.name}: {message}")
     try:
         payload = json.loads(completed.stdout)
-    except json.JSONDecodeError as exc:
+    except (TypeError, json.JSONDecodeError) as exc:
         raise MediaProbeError(f"FFprobe returned invalid metadata for {path.name}") from exc
+    if not isinstance(payload, dict):
+        raise MediaProbeError(f"FFprobe returned an unexpected response for {path.name}")
 
-    streams = payload.get("streams") or []
-    if not streams:
-        raise MediaProbeError(f"FFprobe found no media streams in {path.name}")
+    streams = payload.get("streams")
+    if not isinstance(streams, list) or not streams or not all(
+        isinstance(stream, dict) for stream in streams
+    ):
+        raise MediaProbeError(f"FFprobe found no valid media streams in {path.name}")
     video_stream = next((stream for stream in streams if stream.get("width") is not None), None)
     audio_stream = next((stream for stream in streams if stream.get("sample_rate") is not None), None)
     primary_stream = video_stream or audio_stream or streams[0]
-    format_data = payload.get("format") or {}
+    format_data = payload.get("format")
+    if format_data is None:
+        format_data = {}
+    if not isinstance(format_data, dict):
+        raise MediaProbeError(f"FFprobe returned invalid format metadata for {path.name}")
+
     metadata: dict[str, Any] = {}
     duration = _number(format_data.get("duration"))
     if duration is not None:
@@ -121,7 +153,7 @@ def probe_media(path: Path, *, ffprobe_binary: str | None = None) -> dict[str, A
         if frame_rate is not None:
             metadata["frame_rate"] = frame_rate
     codec = primary_stream.get("codec_name")
-    if codec:
+    if isinstance(codec, str) and codec:
         metadata["codec"] = codec
     if audio_stream is not None:
         sample_rate = _number(audio_stream.get("sample_rate"))
@@ -146,6 +178,8 @@ def _asset_from_row(row: Any) -> MediaAsset:
         project_id=row["project_id"],
         filename=row["filename"],
         storage_path=row["storage_path"],
+        source_path=row["source_path"],
+        import_mode=row["import_mode"],
         media_type=row["media_type"],
         size_bytes=row["size_bytes"],
         metadata=json.loads(row["metadata_json"]),
@@ -160,6 +194,23 @@ class ProjectService:
 
     def create_project(self, name: str, description: str = "") -> Project:
         return self.storage.create(Project(name=name, description=description))
+
+    def update_project(
+        self, project_id: str, *, name: str | None = None, description: str | None = None
+    ) -> Project:
+        project = self.get_project(project_id)
+        if name is not None:
+            normalized_name = name.strip()
+            if not normalized_name:
+                raise ValueError("Project name cannot be empty")
+            project.name = normalized_name
+        if description is not None:
+            project.description = description
+        return self.storage.update(project)
+
+    def delete_project(self, project_id: str) -> None:
+        self.get_project(project_id)
+        self.storage.delete_project(project_id)
 
     def list_projects(self) -> list[Project]:
         rows = self.storage.connection.execute(
@@ -185,61 +236,118 @@ class ProjectService:
         self,
         project_id: str,
         filename: str,
-        content: bytes,
+        stream: BinaryIO,
         media_type: str | None = None,
+        import_mode: str = "copy",
     ) -> MediaAsset:
         self.get_project(project_id)
-        return self._import_bytes(project_id, filename, content, media_type)
+        if import_mode != "copy":
+            raise InvalidImportModeError("Uploaded files only support import_mode=copy")
+        return self._import_stream(project_id, filename, stream, media_type, None, "copy")
 
-    def import_local_path(self, project_id: str, local_path: str) -> MediaAsset:
+    def import_local_path(
+        self, project_id: str, local_path: str, import_mode: str = "copy"
+    ) -> MediaAsset:
         self.get_project(project_id)
-        source = self.storage.resolve_workspace_path(local_path)
+        self._validate_import_mode(import_mode)
+        requested_path = Path(local_path).expanduser()
+        if not requested_path.is_absolute():
+            requested_path = self.storage.workspace_root / requested_path
+        source = self.storage.resolve_workspace_path(requested_path)
         if not source.is_file():
             raise ValueError(f"local_path is not a file: {local_path}")
-        return self._import_bytes(
-            project_id,
-            source.name,
-            source.read_bytes(),
-            mimetypes.guess_type(source.name)[0],
+        if import_mode == "reference":
+            return self._import_existing_path(project_id, source, media_type=None)
+        with source.open("rb") as stream:
+            return self._import_stream(
+                project_id,
+                source.name,
+                stream,
+                mimetypes.guess_type(source.name)[0],
+                source,
+                "copy",
+            )
+
+    def _import_existing_path(
+        self, project_id: str, source: Path, media_type: str | None
+    ) -> MediaAsset:
+        extension = self._validate_extension(source.name)
+        metadata = self._base_metadata(extension)
+        if extension in MEDIA_KINDS:
+            metadata.update(probe_media(source))
+        source_string = str(source)
+        return self.storage.create(
+            MediaAsset(
+                project_id=project_id,
+                filename=source.name,
+                storage_path=source_string,
+                source_path=source_string,
+                import_mode="reference",
+                media_type=media_type or mimetypes.guess_type(source.name)[0] or "application/octet-stream",
+                size_bytes=source.stat().st_size,
+                metadata=metadata,
+            )
         )
 
-    def _import_bytes(
+    def _import_stream(
         self,
         project_id: str,
         filename: str,
-        content: bytes,
+        stream: BinaryIO,
         media_type: str | None,
+        source_path: Path | None,
+        import_mode: str,
     ) -> MediaAsset:
+        extension = self._validate_extension(filename)
+        path: Path | None = None
+        try:
+            path, size = self.storage.save_source_stream(
+                project_id, filename, stream, settings.max_import_bytes
+            )
+            metadata = self._base_metadata(extension)
+            if extension in MEDIA_KINDS:
+                metadata.update(probe_media(path))
+            project_dir = self.storage.project_dir(project_id)
+            return self.storage.create(
+                MediaAsset(
+                    project_id=project_id,
+                    filename=path.name,
+                    storage_path=path.relative_to(project_dir).as_posix(),
+                    source_path=str(source_path) if source_path else None,
+                    import_mode=import_mode,
+                    media_type=media_type or mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+                    size_bytes=size,
+                    metadata=metadata,
+                )
+            )
+        except FileSizeLimitError as exc:
+            raise AssetTooLargeError(str(exc)) from exc
+        except Exception:
+            if path is not None:
+                path.unlink(missing_ok=True)
+            raise
+
+    @staticmethod
+    def _validate_import_mode(import_mode: str) -> None:
+        if import_mode not in IMPORT_MODES:
+            raise InvalidImportModeError(
+                f"Unsupported import_mode {import_mode!r}; use copy or reference"
+            )
+
+    @staticmethod
+    def _validate_extension(filename: str) -> str:
         extension = Path(filename).suffix.lower()
         if extension not in SUPPORTED_EXTENSIONS:
             supported = ", ".join(sorted(SUPPORTED_EXTENSIONS))
             raise UnsupportedAssetError(
                 f"Unsupported asset extension {extension or '<none>'}; supported: {supported}"
             )
-        kind = MEDIA_KINDS.get(extension)
-        metadata: dict[str, Any]
+        return extension
+
+    @staticmethod
+    def _base_metadata(extension: str) -> dict[str, Any]:
         if extension in TEXT_EXTENSIONS:
-            metadata = {"kind": "text"}
-        elif extension in IMAGE_EXTENSIONS:
-            metadata = {"kind": "image"}
-        else:
-            metadata = {"kind": kind}
-
-        self.storage.source_file_path(project_id, filename)
-        path = self.storage.save_source_file(project_id, filename, content)
-        try:
-            if kind is not None:
-                metadata.update(probe_media(path))
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
-
-        asset = MediaAsset(
-            project_id=project_id,
-            filename=path.name,
-            storage_path=path.relative_to(self.storage.project_dir(project_id)).as_posix(),
-            media_type=media_type or mimetypes.guess_type(path.name)[0] or "application/octet-stream",
-            size_bytes=len(content),
-            metadata=metadata,
-        )
-        return self.storage.create(asset)
+            return {"kind": "text"}
+        if extension in IMAGE_EXTENSIONS:
+            return {"kind": "image"}
+        return {"kind": MEDIA_KINDS[extension]}

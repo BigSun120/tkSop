@@ -1,7 +1,12 @@
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from .config import settings
+
+
+SCHEMA_VERSION = 2
+Migration = Callable[[sqlite3.Connection], None]
 
 
 def get_database_path() -> Path:
@@ -31,8 +36,7 @@ def connect() -> sqlite3.Connection:
     return connection
 
 
-def init_db(connection: sqlite3.Connection) -> None:
-    """Create the local persistence tables when they do not exist yet."""
+def _migration_1_create_tables(connection: sqlite3.Connection) -> None:
     connection.executescript(
         """
         PRAGMA foreign_keys = ON;
@@ -128,15 +132,56 @@ def init_db(connection: sqlite3.Connection) -> None:
         );
         """
     )
-    media_columns = {
-        row[1]
-        for row in connection.execute("PRAGMA table_info(media_assets)")
-    }
-    if "metadata_json" not in media_columns:
+
+
+def _table_columns(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+
+def _migration_2_add_import_fields(connection: sqlite3.Connection) -> None:
+    columns = _table_columns(connection, "media_assets")
+    if "metadata_json" not in columns:
         connection.execute(
             "ALTER TABLE media_assets ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'"
         )
-    connection.commit()
+    if "source_path" not in columns:
+        connection.execute(
+            "ALTER TABLE media_assets ADD COLUMN source_path TEXT"
+        )
+    if "import_mode" not in columns:
+        connection.execute(
+            "ALTER TABLE media_assets ADD COLUMN import_mode TEXT NOT NULL DEFAULT 'copy'"
+        )
+
+
+MIGRATIONS: dict[int, Migration] = {
+    1: _migration_1_create_tables,
+    2: _migration_2_add_import_fields,
+}
+
+
+def init_db(connection: sqlite3.Connection) -> None:
+    """Apply small, ordered SQLite migrations without introducing an ORM."""
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
+    )
+    row = connection.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
+    current_version = int(row[0]) if row else 0
+    if current_version > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"database schema version {current_version} is newer than supported {SCHEMA_VERSION}"
+        )
+
+    try:
+        connection.execute("BEGIN")
+        for version in range(current_version + 1, SCHEMA_VERSION + 1):
+            MIGRATIONS[version](connection)
+            connection.execute("DELETE FROM schema_version")
+            connection.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
 
 
 initialize_database = init_db

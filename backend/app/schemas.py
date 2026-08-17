@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +21,11 @@ class ProjectCreate(InputSchema):
     description: str = ""
 
 
+class ProjectUpdate(InputSchema):
+    name: str | None = None
+    description: str | None = None
+
+
 class ProjectResponse(EntityResponse):
     name: str
     description: str = ""
@@ -30,6 +35,8 @@ class MediaAssetCreate(InputSchema):
     project_id: str
     filename: str
     storage_path: str
+    source_path: str | None = None
+    import_mode: Literal["copy", "reference"] = "copy"
     media_type: str = "application/octet-stream"
     size_bytes: int | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -39,6 +46,8 @@ class MediaAssetResponse(EntityResponse):
     project_id: str
     filename: str
     storage_path: str
+    source_path: str | None = None
+    import_mode: Literal["copy", "reference"]
     media_type: str
     size_bytes: int | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)

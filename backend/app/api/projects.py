@@ -7,8 +7,11 @@ from ..schemas import (
     ProjectCreate,
     ProjectDetailResponse,
     ProjectResponse,
+    ProjectUpdate,
 )
 from ..services.projects import (
+    AssetTooLargeError,
+    InvalidImportModeError,
     MediaProbeError,
     ProjectNotFoundError,
     ProjectService,
@@ -47,6 +50,36 @@ def list_projects(service: ProjectService = Depends(get_project_service)) -> lis
     return service.list_projects()
 
 
+@router.patch("/{project_id}", response_model=ProjectResponse)
+@router.put("/{project_id}", response_model=ProjectResponse)
+def update_project(
+    project_id: str,
+    payload: ProjectUpdate,
+    service: ProjectService = Depends(get_project_service),
+) -> ProjectResponse:
+    try:
+        return service.update_project(
+            project_id, name=payload.name, description=payload.description
+        )
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(
+    project_id: str,
+    service: ProjectService = Depends(get_project_service),
+) -> None:
+    try:
+        service.delete_project(project_id)
+    except ProjectNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
+    except PathTraversalError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 @router.get("/{project_id}", response_model=ProjectDetailResponse)
 def get_project(
     project_id: str,
@@ -71,6 +104,7 @@ def import_asset(
     project_id: str,
     file: UploadFile | None = File(default=None),
     local_path: str | None = Form(default=None),
+    import_mode: str = Form(default="copy"),
     service: ProjectService = Depends(get_project_service),
 ) -> MediaAssetResponse:
     if (file is None) == (local_path is None):
@@ -81,14 +115,19 @@ def import_asset(
     try:
         if file is not None:
             filename = file.filename or ""
-            content = file.file.read()
-            asset = service.import_upload(project_id, filename, content, file.content_type)
+            asset = service.import_upload(
+                project_id, filename, file.file, file.content_type, import_mode
+            )
         else:
-            asset = service.import_local_path(project_id, local_path or "")
+            asset = service.import_local_path(project_id, local_path or "", import_mode)
     except ProjectNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
     except UnsupportedAssetError as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except InvalidImportModeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AssetTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
     except PathTraversalError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except MediaProbeError as exc:

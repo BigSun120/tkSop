@@ -35,6 +35,8 @@ class MediaAsset(Entity):
     project_id: str
     filename: str
     storage_path: str
+    source_path: str | None = None
+    import_mode: str = "copy"
     media_type: str = "application/octet-stream"
     size_bytes: int | None = None
     metadata: JSONDict = field(default_factory=dict)
