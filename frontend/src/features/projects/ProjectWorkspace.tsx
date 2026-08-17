@@ -2,6 +2,7 @@ import { useMemo, type ChangeEvent } from "react";
 
 import { VideoEditor } from "../editor/VideoEditor";
 import { VoiceWorkbench } from "../voices/VoiceWorkbench";
+import { ScriptWorkbench } from "../scripts/ScriptWorkbench";
 import type { ProjectDetail } from "../../lib/api";
 
 export type ImportMode = "copy" | "reference";
@@ -94,6 +95,7 @@ export function ProjectWorkspace({
       <section aria-labelledby="content-section" style={sectionStyle}>
         <h3 id="content-section">content</h3>
         <p style={{ color: "#667085", marginBottom: 0 }}>脚本、话题和文案版本将在此继续扩展。</p>
+        <ScriptWorkbench projectId={project.id} />
       </section>
 
       <section aria-labelledby="media-editing-section" style={sectionStyle}>

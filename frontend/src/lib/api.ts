@@ -71,6 +71,20 @@ export type VoiceSynthesisResponse = {
   voice_id?: string;
 };
 
+export type ScriptVersion = {
+  id: string;
+  project_id: string;
+  version: number;
+  content: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ScriptGenerateResponse = {
+  conversation_id: string;
+  version: ScriptVersion;
+};
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -210,6 +224,20 @@ export const voicesApi = {
 
   synthesize(profileId: string, payload: VoiceSynthesisRequest): Promise<VoiceSynthesisResponse> {
     return request<VoiceSynthesisResponse>(`/api/voices/${encodeURIComponent(profileId)}/synthesize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const scriptsApi = {
+  list(projectId: string): Promise<ScriptVersion[]> {
+    return request<ScriptVersion[]>(`/api/projects/${encodeURIComponent(projectId)}/scripts`);
+  },
+
+  generate(projectId: string, payload: { topic: string; instruction: string; conversation_id?: string }): Promise<ScriptGenerateResponse> {
+    return request<ScriptGenerateResponse>(`/api/projects/${encodeURIComponent(projectId)}/scripts/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

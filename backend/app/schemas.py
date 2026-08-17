@@ -152,6 +152,13 @@ class VoiceSynthesizeResponse(InputSchema):
     size_bytes: int
 
 
+class ScriptGenerateRequest(InputSchema):
+    topic: str = Field(default="", max_length=5000)
+    instruction: str = Field(default="", max_length=5000)
+    conversation_id: str | None = None
+    model: str | None = Field(default=None, max_length=120)
+
+
 class ConversationCreate(InputSchema):
     project_id: str
     title: str = ""
@@ -174,6 +181,11 @@ class ScriptVersionResponse(EntityResponse):
     project_id: str
     version: int
     content: str
+
+
+class ScriptGenerateResponse(InputSchema):
+    conversation_id: str
+    version: ScriptVersionResponse
 
 
 class CoverVersionCreate(InputSchema):

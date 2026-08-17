@@ -15,7 +15,10 @@ class Settings(BaseSettings):
     minimax_base_url: str = "https://api.minimaxi.com"
     minimax_model: str = "speech-2.8-hd"
     minimax_timeout_seconds: float = 120.0
-    minimax_voice_max_bytes: int = 20 * 1024 * 1024
+    llm_api_key: str | None = None
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 120.0
 
 
 settings = Settings()
