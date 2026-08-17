@@ -37,7 +37,7 @@ describe("ScriptWorkbench", () => {
     render(<ScriptWorkbench projectId="project-1" />);
 
     const editor = await screen.findByRole("textbox", { name: "当前文案" });
-    expect(editor).toHaveValue("第二版文案");
+    expect((editor as HTMLTextAreaElement).value).toBe("第二版文案");
     fireEvent.change(editor, { target: { value: "人工修改后的文案" } });
     expect(screen.getByText("未保存修改")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "保存为新版本" }));
@@ -56,8 +56,8 @@ describe("ScriptWorkbench", () => {
     fireEvent.change(editor, { target: { value: "仍要保留的修改" } });
     fireEvent.click(screen.getByRole("button", { name: "保存为新版本" }));
 
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("保存服务不可用"));
-    expect(editor).toHaveValue("仍要保留的修改");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("保存服务不可用"));
+    expect((editor as HTMLTextAreaElement).value).toBe("仍要保留的修改");
   });
 
   it("asks before discarding unsaved changes when switching versions", async () => {
@@ -70,6 +70,6 @@ describe("ScriptWorkbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "编辑第 1 版" }));
 
     expect(window.confirm).toHaveBeenCalledOnce();
-    expect(editor).toHaveValue("未保存内容");
+    expect((editor as HTMLTextAreaElement).value).toBe("未保存内容");
   });
 });

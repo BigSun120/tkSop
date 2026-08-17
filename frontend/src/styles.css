@@ -172,6 +172,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .settings-footer .button { width: 100%; }
 }
 
+.script-workbench { display: grid; gap: 18px; }
+.script-ai-panel, .script-editor-panel, .script-history { border-radius: 18px; padding: 22px; }
+.script-ai-fields { display: grid; gap: 14px; max-width: 820px; }
+.script-editor-panel textarea { min-height: 320px; resize: vertical; line-height: 1.8; }
+.unsaved-badge { border-radius: 999px; background: #fff3d6; color: #9a6700; padding: 6px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.script-history { display: grid; gap: 10px; border: 1px solid var(--line); background: var(--surface); }
+.script-history-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.script-history-item.is-current { border-color: #e7ad9d; background: var(--accent-soft); }
+.script-history-item p { margin: 6px 0 0; color: var(--muted); line-height: 1.6; white-space: pre-wrap; }
+@media (max-width: 680px) {
+  .script-history-item { display: grid; }
+  .unsaved-badge { justify-self: start; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
