@@ -1,5 +1,6 @@
 import type { ChangeEvent } from "react";
 
+import { VideoEditor } from "../editor/VideoEditor";
 import type { ProjectDetail } from "../../lib/api";
 
 export type ImportMode = "copy" | "reference";
@@ -53,6 +54,10 @@ export function ProjectWorkspace({
 
   const isDuplicate = (filename: string) =>
     project.assets.some((asset) => asset.filename.toLowerCase() === filename.toLowerCase());
+
+  const videoAssets = project.assets.filter(
+    (asset) => asset.media_type.startsWith("video/") || asset.metadata.kind === "video",
+  );
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -155,6 +160,8 @@ export function ProjectWorkspace({
             ))}
           </div>
         )}
+
+        <VideoEditor projectId={project.id} videoAssets={videoAssets} />
       </section>
 
       <section aria-labelledby="cover-section" style={sectionStyle}>

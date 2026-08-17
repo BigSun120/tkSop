@@ -24,6 +24,20 @@ export type ProjectDetail = Project & {
   assets: MediaAsset[];
 };
 
+export type EditorSegment = {
+  id: string;
+  start: number;
+  end: number;
+  deleted: boolean;
+};
+
+export type EditorResponse = {
+  source_asset_id: string;
+  source_duration: number;
+  segments: EditorSegment[];
+  kept_time_ranges: [number, number][];
+};
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -97,6 +111,40 @@ export const projectsApi = {
     return request<MediaAsset>(`/api/projects/${projectId}/assets`, {
       method: "POST",
       body: form,
+    });
+  },
+};
+
+export const editorApi = {
+  get(projectId: string, sourceAssetId?: string): Promise<EditorResponse> {
+    const query = sourceAssetId ? `?asset_id=${encodeURIComponent(sourceAssetId)}` : "";
+    return request<EditorResponse>(`/api/projects/${projectId}/editor${query}`);
+  },
+
+  split(projectId: string, time: number, sourceAssetId?: string): Promise<EditorResponse> {
+    return request<EditorResponse>(`/api/projects/${projectId}/editor/split`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ time, ...(sourceAssetId ? { source_asset_id: sourceAssetId } : {}) }),
+    });
+  },
+
+  delete(projectId: string, segmentId: string, sourceAssetId?: string): Promise<EditorResponse> {
+    return request<EditorResponse>(`/api/projects/${projectId}/editor/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        segment_id: segmentId,
+        ...(sourceAssetId ? { source_asset_id: sourceAssetId } : {}),
+      }),
+    });
+  },
+
+  restore(projectId: string, sourceAssetId?: string): Promise<EditorResponse> {
+    return request<EditorResponse>(`/api/projects/${projectId}/editor/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sourceAssetId ? { source_asset_id: sourceAssetId } : {}),
     });
   },
 };
