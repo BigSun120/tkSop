@@ -52,6 +52,24 @@ class ScriptService:
         ).fetchall()
         return [_script_from_row(row) for row in rows]
 
+    def save_version(self, project_id: str, content: str) -> ScriptVersion:
+        if self.storage.get_project(project_id) is None:
+            raise ScriptNotFoundError("project not found")
+        normalized_content = content.strip()
+        if not normalized_content:
+            raise ScriptServiceError("content cannot be empty")
+        latest = self.storage.connection.execute(
+            "SELECT COALESCE(MAX(version), 0) FROM script_versions WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()[0]
+        return self.storage.create(
+            ScriptVersion(
+                project_id=project_id,
+                version=int(latest) + 1,
+                content=normalized_content,
+            )
+        )
+
     def generate(
         self,
         project_id: str,
