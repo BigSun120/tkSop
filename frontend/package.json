@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "preview": "vite preview",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "e2e": "playwright test"
