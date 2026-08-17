@@ -41,7 +41,13 @@ _PROJECT_SUBDIRECTORIES = ("source", "audio", "cover", "subtitle", "output", "lo
 
 
 def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
 
 
 class ProjectStorage:
@@ -60,7 +66,7 @@ class ProjectStorage:
         self._owns_connection = connection is None
 
         if connection is not None and database_path is None:
-            configured_database = ":memory:"
+            configured_database = self._external_connection_database_path(connection)
         elif database_path is None:
             configured_database = settings.database_path
         else:
@@ -105,6 +111,21 @@ class ProjectStorage:
             else self.workspace_root / configured_path
         )
         return self._within_workspace(candidate)
+
+    def _external_connection_database_path(
+        self, connection: sqlite3.Connection
+    ) -> Path:
+        main_database = next(
+            (
+                row[2]
+                for row in connection.execute("PRAGMA database_list")
+                if row[1] == "main"
+            ),
+            "",
+        )
+        if not main_database:
+            return Path(":memory:")
+        return self._within_workspace(Path(main_database))
 
     @staticmethod
     def _safe_segment(value: str, label: str) -> str:

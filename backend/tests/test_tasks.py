@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -8,14 +9,17 @@ from app.tasks.runner import InvalidTaskTransition, TaskRunner
 
 
 @pytest.fixture
-def runner(tmp_path: Path) -> TaskRunner:
+def runner(tmp_path: Path) -> Iterator[TaskRunner]:
     workspace_root = tmp_path / "workspace"
     storage = ProjectStorage(
         workspace_root=workspace_root,
         database_path=workspace_root / "state.sqlite3",
     )
-    project = storage.create(Project(name="Task project"))
-    return TaskRunner(storage, project.id)
+    try:
+        project = storage.create(Project(name="Task project"))
+        yield TaskRunner(storage, project.id)
+    finally:
+        storage.close()
 
 
 def test_task_can_succeed_and_persists_json_input_and_output(

@@ -1,4 +1,5 @@
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import is_dataclass
 from pathlib import Path
 from uuid import UUID
@@ -20,12 +21,16 @@ from app.services.storage import PathTraversalError, ProjectStorage
 
 
 @pytest.fixture
-def storage(tmp_path: Path) -> ProjectStorage:
+def storage(tmp_path: Path) -> Iterator[ProjectStorage]:
     workspace_root = tmp_path / "workspace"
-    return ProjectStorage(
+    storage = ProjectStorage(
         workspace_root=workspace_root,
         database_path=workspace_root / "state.sqlite3",
     )
+    try:
+        yield storage
+    finally:
+        storage.close()
 
 
 def test_database_initializes_and_persists_all_entities(storage: ProjectStorage) -> None:
@@ -105,46 +110,48 @@ def test_database_initializes_and_persists_all_entities(storage: ProjectStorage)
 
 def test_init_db_creates_required_tables_and_columns() -> None:
     connection = sqlite3.connect(":memory:")
+    try:
+        init_db(connection)
 
-    init_db(connection)
-
-    expected_tables = {
-        "projects",
-        "media_assets",
-        "providers",
-        "voice_profiles",
-        "conversations",
-        "script_versions",
-        "cover_versions",
-        "render_tasks",
-    }
-    tables = {
-        row[0]
-        for row in connection.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table'"
-        )
-    }
-    assert expected_tables <= tables
-
-    for table in expected_tables:
-        columns = {
-            row[1]
-            for row in connection.execute(f"PRAGMA table_info({table})")
+        expected_tables = {
+            "projects",
+            "media_assets",
+            "providers",
+            "voice_profiles",
+            "conversations",
+            "script_versions",
+            "cover_versions",
+            "render_tasks",
         }
-        assert {"id", "created_at", "updated_at"} <= columns
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert expected_tables <= tables
 
-    render_columns = {
-        row[1]
-        for row in connection.execute("PRAGMA table_info(render_tasks)")
-    }
-    assert {
-        "status",
-        "progress",
-        "current_step",
-        "error_message",
-        "input_json",
-        "output_json",
-    } <= render_columns
+        for table in expected_tables:
+            columns = {
+                row[1]
+                for row in connection.execute(f"PRAGMA table_info({table})")
+            }
+            assert {"id", "created_at", "updated_at"} <= columns
+
+        render_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(render_tasks)")
+        }
+        assert {
+            "status",
+            "progress",
+            "current_step",
+            "error_message",
+            "input_json",
+            "output_json",
+        } <= render_columns
+    finally:
+        connection.close()
 
 
 def test_domain_entities_are_dataclasses() -> None:
@@ -232,3 +239,65 @@ def test_external_connection_does_not_bypass_database_path_boundary(
             )
     finally:
         connection.close()
+
+
+def test_external_in_memory_connection_is_allowed_without_database_path(
+    tmp_path: Path,
+) -> None:
+    connection = sqlite3.connect(":memory:")
+    try:
+        storage = ProjectStorage(
+            workspace_root=tmp_path / "workspace",
+            connection=connection,
+        )
+        try:
+            assert storage.database_path == Path(":memory:")
+        finally:
+            storage.close()
+    finally:
+        connection.close()
+
+
+def test_external_file_connection_outside_workspace_is_rejected(
+    tmp_path: Path,
+) -> None:
+    connection = sqlite3.connect(str(tmp_path / "outside.sqlite3"))
+    try:
+        with pytest.raises(PathTraversalError):
+            ProjectStorage(
+                workspace_root=tmp_path / "workspace",
+                connection=connection,
+            )
+    finally:
+        connection.close()
+
+
+def test_json_serialization_uses_stable_unicode_key_order(
+    storage: ProjectStorage,
+) -> None:
+    provider = storage.create(
+        Provider(
+            name="Stable",
+            provider_type="test",
+            config={"z": 1, "中文": "值", "a": 2},
+        )
+    )
+
+    raw_json = storage.connection.execute(
+        "SELECT config_json FROM providers WHERE id = ?", (provider.id,)
+    ).fetchone()[0]
+
+    assert raw_json == '{"a":2,"z":1,"中文":"值"}'
+
+
+def test_json_serialization_keeps_clear_error_for_unserializable_values(
+    storage: ProjectStorage,
+) -> None:
+    with pytest.raises(TypeError, match="not JSON serializable"):
+        storage.create(
+            Provider(
+                name="Invalid",
+                provider_type="test",
+                config={"invalid": object()},
+            )
+        )
