@@ -30,6 +30,8 @@ export function VideoEditor({ projectId, videoAssets }: VideoEditorProps) {
     }
     setDecision(null);
     setSelectedSegmentId(null);
+    setBusy(false);
+    setFeedback("Loading edit decision...");
     if (!selectedVideoAsset) return;
     const requestContext = { projectId, assetId: selectedVideoAsset.id };
     let cancelled = false;
@@ -88,7 +90,9 @@ export function VideoEditor({ projectId, videoAssets }: VideoEditorProps) {
     }
     void runAction(async () => {
       const next = await editorApi.delete(projectId, selectedSegmentId, selectedVideoAsset.id);
-      setSelectedSegmentId(null);
+      if (contextRef.current.projectId === projectId && contextRef.current.assetId === selectedVideoAsset.id) {
+        setSelectedSegmentId(null);
+      }
       return next;
     }, "Segment deleted");
   };

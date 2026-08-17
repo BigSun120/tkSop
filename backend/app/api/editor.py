@@ -58,11 +58,13 @@ class EditorService:
             return decision
 
         legacy_path = self._decision_path(project_id)
-        if legacy_path.exists():
-            legacy = self._read_decision(legacy_path)
-            if legacy.source_asset_id == asset.id:
-                self._write_decision(project_id, legacy, decision_path)
-                return legacy
+        if legacy_path != decision_path:
+            with self._file_lock(legacy_path):
+                if legacy_path.exists():
+                    legacy = self._read_decision(legacy_path)
+                    if legacy.source_asset_id == asset.id:
+                        self._write_decision(project_id, legacy, decision_path)
+                        return legacy
 
         duration = asset.metadata.get("duration")
         if not isinstance(duration, (int, float)) or isinstance(duration, bool):

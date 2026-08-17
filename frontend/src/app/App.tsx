@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ProjectList } from "../features/projects/ProjectList";
 import {
@@ -20,15 +20,23 @@ export default function App() {
   const [importMessage, setImportMessage] = useState("");
   const [importMode, setImportMode] = useState<ImportMode>("copy");
   const [localPath, setLocalPath] = useState("");
+  const refreshRequestRef = useRef(0);
 
   const refreshProjects = async (selectedId?: string) => {
+    const requestId = ++refreshRequestRef.current;
     try {
       const nextProjects = await projectsApi.list();
+      if (requestId !== refreshRequestRef.current) return;
       setProjects(nextProjects);
       const projectId = selectedId ?? nextProjects[0]?.id;
-      if (projectId) setSelectedProject(await projectsApi.get(projectId));
-      else setSelectedProject(null);
+      if (!projectId) {
+        setSelectedProject(null);
+        return;
+      }
+      const detail = await projectsApi.get(projectId);
+      if (requestId === refreshRequestRef.current) setSelectedProject(detail);
     } catch (requestError) {
+      if (requestId !== refreshRequestRef.current) return;
       setError(requestError instanceof Error ? requestError.message : "项目加载失败");
     }
   };
