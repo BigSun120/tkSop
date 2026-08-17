@@ -65,6 +65,36 @@ class ProjectDetailResponse(ProjectResponse):
     assets: list[MediaAssetResponse] = Field(default_factory=list)
 
 
+class EditorSegmentResponse(InputSchema):
+    id: str
+    start: float
+    end: float
+    deleted: bool = False
+
+
+class EditorResponse(InputSchema):
+    source_asset_id: str
+    source_duration: float
+    segments: list[EditorSegmentResponse]
+    kept_time_ranges: list[tuple[float, float]]
+
+
+class EditorSplitRequest(InputSchema):
+    source_asset_id: str | None = None
+    time: float
+
+
+class EditorDeleteRequest(InputSchema):
+    source_asset_id: str | None = None
+    segment_id: str | None = None
+    start: float | None = None
+    end: float | None = None
+
+
+class EditorResetRequest(InputSchema):
+    source_asset_id: str | None = None
+
+
 class ProviderCreate(InputSchema):
     name: str
     provider_type: str
