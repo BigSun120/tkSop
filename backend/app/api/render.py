@@ -1,6 +1,4 @@
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -90,11 +88,11 @@ def render_aligned(
         storage.update_task(task)
         try:
             run_render(video_path, audio_path, output_path, plan)
-        except MediaEngineError as exc:
+        except Exception as exc:
             task.status = TaskStatus.FAILED
-            task.error_message = str(exc)
+            task.error_message = str(exc) if isinstance(exc, MediaEngineError) else "Aligned render failed"
             storage.update_task(task)
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(status_code=422, detail=task.error_message) from exc
 
         task.status = TaskStatus.SUCCEEDED
         task.progress = 100
@@ -111,8 +109,29 @@ def render_aligned(
     except ProjectNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f"Project not found: {project_id}") from exc
     except PathTraversalError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail="path is not allowed") from exc
     except HTTPException:
         raise
     except (MediaEngineError, ValueError, OSError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{project_id}/render/tasks/{task_id}",
+    response_model=AlignedRenderResponse,
+)
+def get_render_task(
+    project_id: str,
+    task_id: str,
+    storage: ProjectStorage = Depends(get_project_storage),
+) -> AlignedRenderResponse:
+    task = storage.get_task(task_id)
+    if task is None or task.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Render task not found")
+    output_path = task.output_json.get("output_path") if task.output_json else None
+    return AlignedRenderResponse(
+        task_id=task.id,
+        status=task.status,
+        output_path=output_path if isinstance(output_path, str) else None,
+        error_message=task.error_message,
+    )

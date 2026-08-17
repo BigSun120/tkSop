@@ -67,6 +67,49 @@ def test_aligned_render_returns_relative_output_and_persists_task(
     task = storage.get_task(payload["task_id"])
     assert task is not None
     assert task.progress == 100
+    queried = client.get(f"/api/projects/{project['id']}/render/tasks/{task.id}")
+    assert queried.status_code == 200
+    assert queried.json()["output_path"] == payload["output_path"]
+
+
+def test_aligned_render_marks_task_failed_when_engine_raises(
+    render_client: tuple[TestClient, ProjectStorage], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, storage = render_client
+    project, video, audio = _seed_assets(client, storage)
+
+    def fail_render(*args, **kwargs):
+        raise RuntimeError("unexpected engine failure with a local path")
+
+    monkeypatch.setattr("app.api.render.run_render", fail_render)
+    response = client.post(
+        f"/api/projects/{project['id']}/render/aligned",
+        json={"video_asset_id": video.id, "audio_asset_id": audio.id},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Aligned render failed"
+    task_id = storage.connection.execute("SELECT id FROM render_tasks").fetchone()[0]
+    task = storage.get_task(task_id)
+    assert task is not None
+    assert task.status.value == "failed"
+    assert task.error_message == "Aligned render failed"
+
+
+def test_aligned_render_rejects_existing_output(
+    render_client: tuple[TestClient, ProjectStorage],
+) -> None:
+    client, storage = render_client
+    project, video, audio = _seed_assets(client, storage)
+    output = storage.project_dir(project["id"]) / "output" / "aligned.mp4"
+    output.write_bytes(b"existing")
+
+    response = client.post(
+        f"/api/projects/{project['id']}/render/aligned",
+        json={"video_asset_id": video.id, "audio_asset_id": audio.id},
+    )
+
+    assert response.status_code == 409
 
 
 def test_aligned_render_rejects_traversal_and_wrong_asset_types(
