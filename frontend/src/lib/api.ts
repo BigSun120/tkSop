@@ -85,6 +85,18 @@ export type ScriptGenerateResponse = {
   version: ScriptVersion;
 };
 
+export type CoverVersion = {
+  id: string;
+  project_id: string;
+  version: number;
+  image_path: string;
+  prompt: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CoverGenerateResponse = { version: CoverVersion; reference_path: string };
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -238,6 +250,16 @@ export const scriptsApi = {
 
   generate(projectId: string, payload: { topic: string; instruction: string; conversation_id?: string }): Promise<ScriptGenerateResponse> {
     return request<ScriptGenerateResponse>(`/api/projects/${encodeURIComponent(projectId)}/scripts/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const coversApi = {
+  generate(projectId: string, payload: { video_asset_id: string; prompt: string; model?: string }): Promise<CoverGenerateResponse> {
+    return request<CoverGenerateResponse>(`/api/projects/${encodeURIComponent(projectId)}/covers/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

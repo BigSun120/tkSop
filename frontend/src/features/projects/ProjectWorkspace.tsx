@@ -3,6 +3,7 @@ import { useMemo, type ChangeEvent } from "react";
 import { VideoEditor } from "../editor/VideoEditor";
 import { VoiceWorkbench } from "../voices/VoiceWorkbench";
 import { ScriptWorkbench } from "../scripts/ScriptWorkbench";
+import { CoverWorkbench } from "../covers/CoverWorkbench";
 import type { ProjectDetail } from "../../lib/api";
 
 export type ImportMode = "copy" | "reference";
@@ -174,6 +175,7 @@ export function ProjectWorkspace({
       <section aria-labelledby="cover-section" style={sectionStyle}>
         <h3 id="cover-section">cover</h3>
         <p style={{ color: "#667085", marginBottom: 0 }}>首帧封面和候选封面将在此继续扩展。</p>
+        <CoverWorkbench projectId={project.id} videoAssets={videoAssets} />
       </section>
 
       <section aria-labelledby="render-section" style={sectionStyle}>

@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     llm_timeout_seconds: float = 120.0
+    image_api_key: str | None = None
+    image_base_url: str = "https://api.openai.com/v1"
+    image_model: str = "gpt-image-1"
+    image_timeout_seconds: float = 180.0
 
 
 settings = Settings()

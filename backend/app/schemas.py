@@ -188,6 +188,12 @@ class ScriptGenerateResponse(InputSchema):
     version: ScriptVersionResponse
 
 
+class CoverGenerateRequest(InputSchema):
+    video_asset_id: str
+    prompt: str = Field(min_length=1, max_length=3000)
+    model: str | None = Field(default=None, max_length=120)
+
+
 class CoverVersionCreate(InputSchema):
     project_id: str
     version: int
@@ -200,6 +206,11 @@ class CoverVersionResponse(EntityResponse):
     version: int
     image_path: str
     prompt: str = ""
+
+
+class CoverGenerateResponse(InputSchema):
+    version: CoverVersionResponse
+    reference_path: str
 
 
 class RenderTaskCreate(InputSchema):
