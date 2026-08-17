@@ -184,6 +184,10 @@ class ScriptGenerateRequest(InputSchema):
     model: str | None = Field(default=None, max_length=120)
 
 
+class ScriptVersionSaveRequest(InputSchema):
+    content: str = Field(min_length=1, max_length=30000)
+
+
 class ConversationCreate(InputSchema):
     project_id: str
     title: str = ""

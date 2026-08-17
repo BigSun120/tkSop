@@ -1,7 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from ..providers.llm import LLMError, OpenAICompatibleClient
-from ..schemas import ScriptGenerateRequest, ScriptGenerateResponse, ScriptVersionResponse
+from ..schemas import (
+    ScriptGenerateRequest,
+    ScriptGenerateResponse,
+    ScriptVersionResponse,
+    ScriptVersionSaveRequest,
+)
 from ..services.scripts import ScriptNotFoundError, ScriptService, ScriptServiceError
 from ..services.storage import ProjectStorage
 from ..services.settings import effective_provider_config
@@ -30,6 +35,25 @@ def list_scripts(project_id: str, storage: ProjectStorage = Depends(get_project_
     except ScriptNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return [ScriptVersionResponse.model_validate(version.__dict__) for version in versions]
+
+
+@router.post(
+    "/versions",
+    response_model=ScriptVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def save_script_version(
+    project_id: str,
+    payload: ScriptVersionSaveRequest,
+    storage: ProjectStorage = Depends(get_project_storage),
+) -> ScriptVersionResponse:
+    try:
+        version = ScriptService(storage).save_version(project_id, payload.content)
+    except ScriptNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ScriptServiceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return ScriptVersionResponse.model_validate(version.__dict__)
 
 
 @router.post("/generate", response_model=ScriptGenerateResponse)
