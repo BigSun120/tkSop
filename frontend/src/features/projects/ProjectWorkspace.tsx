@@ -5,6 +5,7 @@ import { VoiceWorkbench } from "../voices/VoiceWorkbench";
 import { ScriptWorkbench } from "../scripts/ScriptWorkbench";
 import { CoverWorkbench } from "../covers/CoverWorkbench";
 import { SubtitleWorkbench } from "../subtitles/SubtitleWorkbench";
+import { RenderWorkbench } from "../render/RenderWorkbench";
 import type { ProjectDetail } from "../../lib/api";
 
 export type ImportMode = "copy" | "reference";
@@ -186,6 +187,7 @@ export function ProjectWorkspace({
       <section aria-labelledby="render-section" style={sectionStyle}>
         <h3 id="render-section">render</h3>
         <p style={{ color: "#667085", marginBottom: 0 }}>合成、任务状态和导出结果将在此继续扩展。</p>
+        <RenderWorkbench projectId={project.id} videoAssets={videoAssets} audioAssets={audioAssets} />
       </section>
       <SubtitleWorkbench projectId={project.id} audioAssets={audioAssets} />
     </section>
