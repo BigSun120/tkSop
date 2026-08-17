@@ -184,3 +184,19 @@ class RenderTaskResponse(EntityResponse):
     error_message: str | None = None
     input_json: dict[str, Any] = Field(default_factory=dict)
     output_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class AlignedRenderRequest(InputSchema):
+    video_asset_id: str
+    audio_asset_id: str
+    output_filename: str = Field(default="aligned.mp4", min_length=1, max_length=120)
+    tolerance: float = Field(default=0.5, ge=0, le=10)
+
+
+class AlignedRenderResponse(InputSchema):
+    task_id: str
+    status: TaskStatus
+    output_path: str | None = None
+    target_duration: float | None = None
+    strategy: str | None = None
+    error_message: str | None = None
