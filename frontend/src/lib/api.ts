@@ -11,6 +11,8 @@ export type MediaAsset = {
   project_id: string;
   filename: string;
   storage_path: string;
+  source_path: string | null;
+  import_mode: "copy" | "reference";
   media_type: string;
   size_bytes: number | null;
   metadata: Record<string, unknown>;
@@ -33,6 +35,14 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function requestVoid(path: string, options?: RequestInit): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}${path}`, options);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(body?.detail ?? `Request failed with status ${response.status}`);
+  }
+}
+
 export const projectsApi = {
   list(): Promise<Project[]> {
     return request<Project[]>("/api/projects");
@@ -46,13 +56,44 @@ export const projectsApi = {
     });
   },
 
+  update(projectId: string, payload: { name?: string; description?: string }): Promise<Project> {
+    return request<Project>(`/api/projects/${projectId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  delete(projectId: string): Promise<void> {
+    return requestVoid(`/api/projects/${projectId}`, { method: "DELETE" });
+  },
+
   get(projectId: string): Promise<ProjectDetail> {
     return request<ProjectDetail>(`/api/projects/${projectId}`);
   },
 
-  uploadAsset(projectId: string, file: File): Promise<MediaAsset> {
+  uploadAsset(
+    projectId: string,
+    file: File,
+    importMode: "copy" = "copy",
+  ): Promise<MediaAsset> {
     const form = new FormData();
     form.append("file", file);
+    form.append("import_mode", importMode);
+    return request<MediaAsset>(`/api/projects/${projectId}/assets`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  importLocalPath(
+    projectId: string,
+    localPath: string,
+    importMode: "copy" | "reference" = "copy",
+  ): Promise<MediaAsset> {
+    const form = new FormData();
+    form.append("local_path", localPath);
+    form.append("import_mode", importMode);
     return request<MediaAsset>(`/api/projects/${projectId}/assets`, {
       method: "POST",
       body: form,

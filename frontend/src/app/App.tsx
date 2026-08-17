@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { ProjectList } from "../features/projects/ProjectList";
-import { ProjectWorkspace } from "../features/projects/ProjectWorkspace";
+import {
+  ProjectWorkspace,
+  type ImportMode,
+  type ImportStatus,
+} from "../features/projects/ProjectWorkspace";
 import { projectsApi, type Project, type ProjectDetail } from "../lib/api";
 
 export default function App() {
@@ -11,7 +15,11 @@ export default function App() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState<ImportStatus>("idle");
+  const [importMessage, setImportMessage] = useState("");
+  const [importMode, setImportMode] = useState<ImportMode>("copy");
+  const [localPath, setLocalPath] = useState("");
 
   const refreshProjects = async (selectedId?: string) => {
     try {
@@ -44,18 +52,53 @@ export default function App() {
     }
   };
 
+  const runImport = async (action: () => Promise<void>, successMessage: string) => {
+    try {
+      setImporting(true);
+      setImportStatus("uploading");
+      setImportMessage("");
+      await action();
+      setError(null);
+      setImportStatus("success");
+      setImportMessage(successMessage);
+    } catch (requestError) {
+      const message = requestError instanceof Error ? requestError.message : "素材导入失败";
+      setError(message);
+      setImportStatus("error");
+      setImportMessage(`导入失败：${message}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const reportDuplicate = (filename: string) => {
+    setError(null);
+    setImportStatus("duplicate");
+    setImportMessage(`文件已存在：${filename}`);
+  };
+
   const uploadAsset = async (file: File) => {
     if (!selectedProject) return;
-    try {
-      setUploading(true);
-      await projectsApi.uploadAsset(selectedProject.id, file);
-      setError(null);
-      await refreshProjects(selectedProject.id);
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "素材导入失败");
-    } finally {
-      setUploading(false);
-    }
+    await runImport(
+      async () => {
+        await projectsApi.uploadAsset(selectedProject.id, file, "copy");
+        await refreshProjects(selectedProject.id);
+      },
+      `已成功导入 ${file.name}`,
+    );
+  };
+
+  const importLocalPath = async () => {
+    if (!selectedProject || !localPath.trim()) return;
+    const path = localPath.trim();
+    await runImport(
+      async () => {
+        await projectsApi.importLocalPath(selectedProject.id, path, importMode);
+        setLocalPath("");
+        await refreshProjects(selectedProject.id);
+      },
+      `已成功导入 ${path}`,
+    );
   };
 
   return (
@@ -87,7 +130,19 @@ export default function App() {
           onSelect={(projectId) => void refreshProjects(projectId)}
           onNewProject={() => setShowCreateForm(true)}
         />
-        <ProjectWorkspace project={selectedProject} uploading={uploading} onUpload={uploadAsset} />
+        <ProjectWorkspace
+          project={selectedProject}
+          importing={importing}
+          importStatus={importStatus}
+          importMessage={importMessage}
+          importMode={importMode}
+          localPath={localPath}
+          onImportModeChange={setImportMode}
+          onLocalPathChange={setLocalPath}
+          onImportLocalPath={() => void importLocalPath()}
+          onDuplicate={reportDuplicate}
+          onUpload={(file) => void uploadAsset(file)}
+        />
       </div>
     </main>
   );
