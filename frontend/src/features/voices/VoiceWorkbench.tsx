@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 
-import { voicesApi, type VoiceProfile } from "../../lib/api";
+import { scriptsApi, voicesApi, type VoiceProfile } from "../../lib/api";
 
 type Props = { projectId: string };
 
@@ -27,6 +27,14 @@ export function VoiceWorkbench({ projectId }: Props) {
   useEffect(() => {
     void loadProfiles();
   }, []);
+
+  useEffect(() => {
+    void scriptsApi.list(projectId)
+      .then((versions) => {
+        if (versions[0]) setText(versions[0].content);
+      })
+      .catch(() => undefined);
+  }, [projectId]);
 
   const clone = async () => {
     if (!name.trim() || !voiceId.trim() || !file) {
