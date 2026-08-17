@@ -5,10 +5,20 @@ from .config import settings
 
 
 def get_database_path() -> Path:
-    database_path = Path(settings.database_path)
-    if database_path.is_absolute():
-        return database_path
-    return settings.workspace_root / database_path
+    workspace_root = Path(settings.workspace_root).expanduser().resolve()
+    configured_path = Path(settings.database_path).expanduser()
+    candidate = (
+        configured_path
+        if configured_path.is_absolute()
+        else workspace_root / configured_path
+    ).resolve()
+    try:
+        candidate.relative_to(workspace_root)
+    except ValueError as exc:
+        raise ValueError(
+            f"database path must be within workspace root: {candidate}"
+        ) from exc
+    return candidate
 
 
 def connect() -> sqlite3.Connection:
