@@ -131,4 +131,19 @@ describe("VideoEditor", () => {
 
     expect((await screen.findByRole("status")).textContent).toContain("editor service unavailable");
   });
+
+  it("clears the deleted selection so it cannot be deleted twice", async () => {
+    const remove = vi.mocked(editorApi.delete);
+    vi.mocked(editorApi.get).mockResolvedValueOnce(splitEditor);
+    renderEditor();
+    await screen.findByText("0.00s / 120.00s");
+
+    fireEvent.click(screen.getByTestId("segment-segment-left"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selected segment" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Segment deleted"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selected segment" }));
+
+    expect(remove).toHaveBeenCalledOnce();
+    expect(screen.getByRole("status").textContent).toContain("Select a kept segment first");
+  });
 });

@@ -1,5 +1,6 @@
 import json
 import os
+from threading import RLock
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from .projects import get_project_storage
 
 router = APIRouter(prefix="/api/projects", tags=["editor"])
 EDIT_DECISIONS_FILENAME = "edit_decisions.json"
+EDIT_DECISIONS_LOCK = RLock()
 
 
 class EditorAssetNotFoundError(ValueError):
@@ -67,13 +69,14 @@ class EditorService:
     def split(
         self, project_id: str, time: float, source_asset_id: str | None = None
     ) -> EditDecision:
-        decision = self.get(project_id, source_asset_id)
-        try:
-            decision.split_at(time)
-        except EditDecisionError as exc:
-            raise EditorValidationError(str(exc)) from exc
-        self._write_decision(project_id, decision)
-        return decision
+        with EDIT_DECISIONS_LOCK:
+            decision = self.get(project_id, source_asset_id)
+            try:
+                decision.split_at(time)
+            except EditDecisionError as exc:
+                raise EditorValidationError(str(exc)) from exc
+            self._write_decision(project_id, decision)
+            return decision
 
     def delete(
         self,
@@ -84,28 +87,30 @@ class EditorService:
         start: float | None = None,
         end: float | None = None,
     ) -> EditDecision:
-        decision = self.get(project_id, source_asset_id)
-        try:
-            if segment_id is not None:
-                decision.delete_segment(segment_id)
-            elif start is not None and end is not None:
-                decision.delete_range(start, end)
-            else:
-                raise EditDecisionError(
-                    "provide either segment_id or both start and end"
-                )
-        except EditDecisionError as exc:
-            raise EditorValidationError(str(exc)) from exc
-        self._write_decision(project_id, decision)
-        return decision
+        with EDIT_DECISIONS_LOCK:
+            decision = self.get(project_id, source_asset_id)
+            try:
+                if segment_id is not None:
+                    decision.delete_segment(segment_id)
+                elif start is not None and end is not None:
+                    decision.delete_range(start, end)
+                else:
+                    raise EditDecisionError(
+                        "provide either segment_id or both start and end"
+                    )
+            except EditDecisionError as exc:
+                raise EditorValidationError(str(exc)) from exc
+            self._write_decision(project_id, decision)
+            return decision
 
     def restore(
         self, project_id: str, source_asset_id: str | None = None
     ) -> EditDecision:
-        decision = self.get(project_id, source_asset_id)
-        decision.restore_default()
-        self._write_decision(project_id, decision)
-        return decision
+        with EDIT_DECISIONS_LOCK:
+            decision = self.get(project_id, source_asset_id)
+            decision.restore_default()
+            self._write_decision(project_id, decision)
+            return decision
 
     def _select_video_asset(self, project_id: str, source_asset_id: str | None) -> Any:
         assets = self.projects.list_assets(project_id)
@@ -147,11 +152,11 @@ class EditorService:
                 raise EditDecisionError("edit decision must be an object")
             return EditDecision.from_dict(payload)
         except (OSError, json.JSONDecodeError, EditDecisionError) as exc:
-            raise EditorPersistenceError(f"Could not read edit decisions: {exc}") from exc
+            raise EditorPersistenceError("Could not read edit decisions") from exc
 
     def _write_decision(self, project_id: str, decision: EditDecision) -> None:
         path = self._decision_path(project_id)
-        temp_path = path.with_name(f".{path.name}.tmp")
+        temp_path = path.with_name(f".{path.name}.{os.urandom(8).hex()}.tmp")
         try:
             temp_path.write_text(
                 json.dumps(decision.to_dict(), ensure_ascii=False, indent=2),
@@ -160,7 +165,7 @@ class EditorService:
             os.replace(temp_path, path)
         except OSError as exc:
             temp_path.unlink(missing_ok=True)
-            raise EditorPersistenceError(f"Could not save edit decisions: {exc}") from exc
+            raise EditorPersistenceError("Could not save edit decisions") from exc
 
 
 def _response(decision: EditDecision) -> EditorResponse:
